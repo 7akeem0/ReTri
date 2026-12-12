@@ -328,6 +328,12 @@ static void copy_scrubbed(int in, int out, long long from, long long to) {
     }
 }
 
+bool crashreport_notice_main(int argc, char **argv) {
+    if (argc != 3 || strcmp(argv[1], "--crash-notice")) return false;
+    plat_fatal_box(argv[2]);
+    return true;
+}
+
 void crashreport_on_crash(void) {
     if (!g_on || !g_log[0] || g_settings.crash_reports <= 0) return;  // (no yes: no copy either)
     fflush(stderr);
@@ -356,6 +362,7 @@ void crashreport_shutdown(void) {}
 bool crashreport_available(void) { return false; }
 void crashreport_set(bool on) { g_settings.crash_reports = on ? 1 : 0; settings_save(); }
 void crashreport_on_crash(void) {}
+bool crashreport_notice_main(int argc, char **argv) { (void)argc, (void)argv; return false; }
 bool crashreport_active(void) { return false; }
 void crashreport_game_started(void) {}
 

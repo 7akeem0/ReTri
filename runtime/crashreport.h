@@ -30,6 +30,8 @@ void crashreport_set(bool on);
 // From the crash handler, before the crash is handed to crashpad: the report's copy of eowrecomp.log, with the home
 // folder written as ~. Only plain file calls (no malloc), so it also works after heap corruption.
 void crashreport_on_crash(void);
+// main()'s first call: a process started to show the crash box (plat_fatal_box) shows it and ends, true. Else false.
+bool crashreport_notice_main(int argc, char **argv);
 
 #ifdef __cplusplus
 }

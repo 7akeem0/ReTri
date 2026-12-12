@@ -476,6 +476,7 @@ static int cli_options(int argc, char **argv, bool *list, bool *prepare) {
 }
 
 int main(int argc, char **argv) {
+    if (crashreport_notice_main(argc, argv)) return 0;  // (the crash box, started by a crashing copy: plat_fatal_box)
     bool list_settings = false, prepare = false;
     int code = cli_options(argc, argv, &list_settings, &prepare);
     if (code >= 0) return code;

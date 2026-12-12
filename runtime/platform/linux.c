@@ -603,6 +603,9 @@ const char *plat_symbol(uint64_t pc, uint64_t *offset) {
     return di.dli_sname;
 }
 
+#include <spawn.h>
+extern char **environ;
+
 // Fatal error without a terminal: say so in a message box rather than vanishing (the details are in the log).
 // (what happened in plain words: runtime/crash_explain.c)
 #ifdef __ANDROID__
@@ -621,8 +624,19 @@ void plat_fatal_notice(void) {
         if (rt_fatal_is_driver() && android_driver_error_dialog(text)) return;
     }
 #endif
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ReTri", text, NULL);
+    // crash reports on: the box in a process of its own, so the crash reaches crashpad (the next handler) now rather
+    // than once it's closed (platform.h plat_fatal_box)
+    // (posix_spawn with no attributes or file actions: no malloc, which a damaged heap may not survive)
+    char exe[4096];
+    const char *argv[] = {exe, "--crash-notice", text, NULL};
+    pid_t pid;
+    if (crashreport_active() && plat_exe_path(exe, sizeof exe) &&
+        posix_spawn(&pid, exe, NULL, NULL, (char *const *)argv, environ) == 0)
+        return;
+    plat_fatal_box(text);
 }
+
+void plat_fatal_box(const char *text) { SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ReTri", text, NULL); }
 
 bool plat_module_name(uint64_t pc, char *out, size_t n) {
     Dl_info di = {0};
