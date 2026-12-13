@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   by default.
 - Crash reports (macOS, Windows x64, Linux x64): release and nightly builds can send a report when the game crashes,
   only if you say yes. You're asked once on the start screen; Settings > Interface > Crash reporting changes it.
+  A report leaves out your environment variables.
 
 ### Changed
 - After PLAY, a short notice at the top of the screen says how to open the menu ("Press F1 or Home to open menu").
@@ -27,6 +28,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - When the game image is upscaled to the window, the HUD, text and menus are drawn at the
   window's resolution, so they stay sharp.
 - Game code build: the slowest files compile first, so a first build takes about a quarter less time.
+
+### Fixed
+- Android: menus in Chinese, Japanese and Korean showed "?" instead of the characters (#246).
+- Android 17: the app closed at once on start. The phone's Chinese, Japanese and Korean font is a kind ReTri
+  can't read, so ReTri skips it and uses its own fonts (#270).
+- Android: Quit in the menu now has a Quit button that closes the game. On iPhone and iPad, where apps don't close
+  themselves, the entry is gone (#259).
+
+## [0.2.2] - 2026-12-11
 
 ### Fixed
 - Linux, Android, iPhone and iPad: the game's text in Simplified Chinese no longer shows boxes instead of many
@@ -46,9 +56,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   screen.
 - Windows: AMD cards no longer crash (device lost) after a warp, and the picture no longer turns dark (#200,
   #149, #223).
-- Android: menus in Chinese, Japanese and Korean showed "?" instead of the characters (#246).
-- Android: Quit in the menu now has a Quit button that closes the game. On iPhone and iPad, where apps don't close
-  themselves, the entry is gone (#259).
 
 ## [0.2.1] - 2026-12-07
 
