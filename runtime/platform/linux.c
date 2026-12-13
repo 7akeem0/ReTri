@@ -626,13 +626,16 @@ void plat_fatal_notice(void) {
 #endif
     // crash reports on: the box in a process of its own, so the crash reaches crashpad (the next handler) now rather
     // than once it's closed (platform.h plat_fatal_box)
-    // (posix_spawn with no attributes or file actions: no malloc, which a damaged heap may not survive)
+    // (posix_spawn with no attributes or file actions: no malloc, which a damaged heap may not survive. Not on Android:
+    // plat_exe_path there is a resource folder's file, not a program)
+#ifndef __ANDROID__
     char exe[4096];
     const char *argv[] = {exe, "--crash-notice", text, NULL};
     pid_t pid;
     if (crashreport_active() && plat_exe_path(exe, sizeof exe) &&
         posix_spawn(&pid, exe, NULL, NULL, (char *const *)argv, environ) == 0)
         return;
+#endif
     plat_fatal_box(text);
 }
 

@@ -682,10 +682,14 @@ void plat_fatal_notice(void) {
     if (!g_log_path[0]) return;
     fflush(stderr);
     if (crashreport_active() && fatal_box_apart(text)) return;
-    plat_fatal_box(text);
+    MessageBoxA(NULL, text, "ReTri", MB_ICONERROR | MB_OK);
 }
 
-void plat_fatal_box(const char *text) { MessageBoxA(NULL, text, "ReTri", MB_ICONERROR | MB_OK); }
+// (--crash-notice: the box comes up after crashpad has ended the game, when the foreground has passed to a launcher,
+// Steam or Explorer - without these it may only flash in the taskbar)
+void plat_fatal_box(const char *text) {
+    MessageBoxA(NULL, text, "ReTri", MB_ICONERROR | MB_OK | MB_SETFOREGROUND | MB_TOPMOST);
+}
 
 bool plat_module_name(uint64_t pc, char *out, size_t n) {
     HMODULE m;
@@ -804,6 +808,8 @@ static void append_arg(char *out, size_t cap, const char *a) {
 // closed (platform.h plat_fatal_box). Not plat_spawn: its job would end the box with this process, which crashpad's
 // handler ends once the dump is written.
 static bool fatal_box_apart(const char *text) {
+    static volatile LONG started;  // (two threads crashing at once: one box, and the buffers below not shared)
+    if (InterlockedExchange(&started, 1)) return true;
     char exe[MAX_PATH];
     if (!plat_exe_path(exe, sizeof exe)) return false;
     static char cmd[8192];
@@ -822,6 +828,7 @@ static bool fatal_box_apart(const char *text) {
     if (!CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, &pi) &&
         !CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
         return false;
+    AllowSetForegroundWindow(pi.dwProcessId);  // (this process has the foreground still: the box may take it)
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     return true;
