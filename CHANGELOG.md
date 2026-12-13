@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+- Dark bands no longer cross the picture in some lit rooms when the game draws at a low resolution, such as in a
+  very small window.
+
 ## [0.2.2] - 2026-12-11
 
 ### Fixed
