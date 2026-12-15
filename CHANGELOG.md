@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - Dark bands no longer cross the picture in some lit rooms when the game draws at a low resolution, such as in a
   very small window.
+- Less stutter the first time some places and effects show: 218 more shader variants are prepared on the start
+  screen.
 
 ## [0.2.2] - 2026-12-11
 
