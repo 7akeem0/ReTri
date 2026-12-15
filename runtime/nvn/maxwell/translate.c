@@ -155,10 +155,18 @@ typedef struct {
     int nbrx;
     bool uses_brx_t;       // the structured program's brx_t<k> (a BRX's computed target), k < brx_vars
     int brx_vars;
-    bool quad_lod;         // a fragment program with KIL: 2D samples take their LOD from the quad's live pixels (qlod2)
+    bool quad_lod;         // a fragment program whose pixels can exit early: 2D samples take their LOD from the quad's live pixels (qlod2)
     bool quad_lod_used;    // qlod2 emitted: the helper goes in the prelude
 } Ctx;
 typedef struct BrxTab BrxTab;
+
+// (debug) LARECOMP_QUAD_LOD_TINT=1: qlod2 draws the pixels that don't take the plain sample (cyan: gradients from the
+// live neighbours, magenta: level 0), to see where and how often the quad_lod path fires
+static bool quad_lod_tint(void) {
+    static int t = -1;
+    if (t < 0) t = getenv("LARECOMP_QUAD_LOD_TINT") != NULL;
+    return t;
+}
 
 static uint64_t bits(uint64_t w, int lo, int n) { return (w >> lo) & ((n == 64) ? ~0ull : ((1ull << n) - 1)); }
 static int64_t sbits(uint64_t w, int lo, int n) {
@@ -2596,25 +2604,26 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
     sp(&s, "#version 460\n");  // (the prelude's first line; an extension directive has to follow it)
     if (info->uses_gmem && maxwell_gmem_chunk_shift && maxwell_gmem_lazy) sp(&s, "#extension GL_EXT_buffer_reference : require\n");
     if (c->quad_ops_used || (c->quad_lod_used && maxwell_glsl_quad_ops)) sp(&s, "#extension GL_KHR_shader_subgroup_quad : require\n");
-    if (c->quad_lod_used) sp(&s, "#extension GL_KHR_shader_subgroup_ballot : require\n");
     sp(&s, "%s", glsl_prelude + sizeof "#version 460\n" - 1);
     static int exact = -1;
     if (exact < 0) exact = getenv("LARECOMP_VK_EXACT_H2F") && atoi(getenv("LARECOMP_VK_EXACT_H2F")) != 0;
     sp(&s, "%s%s", !exact && (stage == STAGE_FRAGMENT || stage == STAGE_COMPUTE) ? glsl_h2f_native : glsl_h2f_exact,
        glsl_prelude_half);
+    bool qtint = quad_lod_tint();
     if (c->quad_lod_used)  // (quad_lod) as the MSL qlod2; the subgroup's quads are its lanes 4k..4k+3, xor 1: x, 2: y.
         // The neighbours through quad swaps where the fragment quad shuffles are (maxwell_glsl_quad_ops, #147).
         sp(&s, "vec4 qlod2(sampler2D t, vec2 uv) {"
                " uint l = gl_SubgroupInvocationID, q = l & 3u; uvec4 b = subgroupBallot(true); uint m = (b[l >> 5] >> (l & 28u)) & 15u;"
                " %s"
                " bool ax = ((m >> (q ^ 1u)) & 1u) != 0u, ay = ((m >> (q ^ 2u)) & 1u) != 0u, ad = ((m >> (q ^ 3u)) & 1u) != 0u;"
-               " if (ax && ay) return texture(t, uv);"
+               " if (m == 15u) return texture(t, uv);"
                " vec2 dx = nx - uv, dy = ny - uv;"
-               " if (ax) dy = vec2(-dx.y, dx.x); else if (ay) dx = vec2(dy.y, -dy.x);"
-               " else if (ad) dx = dy = (nd - uv) * 0.70710678f; else return textureLod(t, uv, 0.0f);"
-               " return textureGrad(t, uv, dx, dy); }\n",
+               " if (ax && ay) {} else if (ax) dy = vec2(-dx.y, dx.x); else if (ay) dx = vec2(dy.y, -dy.x);"
+               " else if (ad) dx = dy = (nd - uv) * 0.70710678f; else return %s;"
+               " return %s; }\n",
            maxwell_glsl_quad_ops ? "vec2 nx = subgroupQuadSwapHorizontal(uv), ny = subgroupQuadSwapVertical(uv), nd = subgroupQuadSwapDiagonal(uv);"
-                                 : "vec2 nx = subgroupShuffleXor(uv, 1u), ny = subgroupShuffleXor(uv, 2u), nd = subgroupShuffleXor(uv, 3u);");
+                                 : "vec2 nx = subgroupShuffleXor(uv, 1u), ny = subgroupShuffleXor(uv, 2u), nd = subgroupShuffleXor(uv, 3u);",
+           qtint ? "vec4(1, 0, 1, 1)" : "textureLod(t, uv, 0.0f)", qtint ? "vec4(0, 1, 1, 1)" : "textureGrad(t, uv, dx, dy)");
     if (c->quad_used)  // (maxwell_glsl_quad_deriv) the quad neighbour's value: v + its fine derivative, by the pixel's side
         sp(&s, "float qswap1(float v) { float d = dFdxFine(v); return (int(gl_FragCoord.x) & 1) == 0 ? v + d : v - d; }\n"
                "float qswap2(float v) { float d = dFdyFine(v); return (int(gl_FragCoord.y) & 1) == 0 ? v + d : v - d; }\n"
@@ -3659,6 +3668,8 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     label[1] = 1;
     lrefs[1] = 0x80000000u;
     bool any_branch = false;
+    int nexit = 0;
+    bool cond_exit = false;
     for (size_t i = 0; i < end; i++) {
         if (i % 4 == 0) continue;
         uint64_t w = ((const uint64_t *)code)[i];
@@ -3685,21 +3696,26 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
             }
             free(brx_mark);
         }
-        if ((w & 0xfff0000000000000ull) == 0xe330000000000000ull && stage == STAGE_FRAGMENT) c->quad_lod = true;  // KIL
+        if ((w & 0xfff0000000000000ull) == 0xe300000000000000ull) {  // EXIT: under a predicate or a condition code
+            nexit++;
+            if (bits(w, 16, 4) != 7 || bits(w, 0, 5) != 0xf) cond_exit = true;
+        }
         if ((w & 0xfff8000000000000ull) == 0xf0f8000000000000ull || (w & 0xfff0000000000000ull) == 0xe340000000000000ull ||
             (w & 0xfff0000000000000ull) == 0xe350000000000000ull)
             any_branch = true;
         (void)is_branch_target_op;
     }
-    // quad_lod: a fragment program with KIL takes the LOD of its 2D samples from the live pixels of its quad. Decals
-    // (in LAS, Slime Eye's shadow in Key Cavern, LASRecomp #1022) discard and exit the pixels outside their box, then sample with
-    // coordinates computed after that. On Metal and Vulkan the pixels next to the discarded ones took their derivatives
-    // from pixels that had left (undefined there; an emulator that demotes KIL to a helper draws it clean), so a far
-    // mip drew a thin dark line around the box. LARECOMP_NO_QUAD_LOD=1: off. GLSL: only with ballots and shuffles in
-    // fragment shaders (exec.c).
+    // quad_lod: a fragment program whose pixels can leave early (a conditional EXIT, or more than one) takes the LOD of
+    // its 2D samples from the pixels of its quad that are still running. Decals (in LAS, Slime Eye's shadow in Key
+    // Cavern, LASRecomp #1022) discard and exit the pixels outside their box, then sample with coordinates computed
+    // after that; the pixels next to the ones that left took their derivatives from them (undefined), so a far mip drew
+    // a thin dark line around the box. KIL alone is not enough: discard_fragment (Metal) and discard (GLSL for Vulkan
+    // 1.3: OpDemoteToHelperInvocation) keep the pixel running as a helper, with exact derivatives. LARECOMP_NO_QUAD_LOD=1:
+    // off. GLSL: only with ballots and shuffles in fragment shaders (exec.c).
     static int no_quad_lod = -1;
     if (no_quad_lod < 0) no_quad_lod = getenv("LARECOMP_NO_QUAD_LOD") != NULL;
-    if (no_quad_lod || (c->glsl && (!maxwell_glsl_quad_lod || maxwell_glsl_quad_deriv))) c->quad_lod = false;
+    c->quad_lod = stage == STAGE_FRAGMENT && (cond_exit || nexit > 1) && !no_quad_lod &&
+                  !(c->glsl && (!maxwell_glsl_quad_lod || maxwell_glsl_quad_deriv));
     if (any_branch && c->glsl) {
         static int ss = -1;
         if (ss < 0) { const char *e = getenv("LARECOMP_VK_STATIC_STACKS"); ss = e ? atoi(e) != 0 : maxwell_glsl_structured; }
@@ -3856,16 +3872,18 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     sp(&s, "static inline float fswzadd(float a, float b, uint swz, uint lane) { uint m = (swz >> ((lane & 3u) * 2u)) & 3u; float ma = m == 1u ? -1.0f : (m == 3u ? 0.0f : 1.0f); float mb = m == 2u ? -1.0f : 1.0f; return a * ma + b * mb; }\n");
     sp(&s, "static inline uint2 rsc(uint2 c, float4 s) { return (s.x == 1.0f && s.y == 1.0f) ? c : uint2(floor((float2(c) + 0.5f) * s.xy)); }\n");
     sp(&s, "static inline float2 uvs(float2 uv, float4 s) { return (s.z == 1.0f && s.w == 1.0f) ? uv : min(uv, 1.0f) * s.zw; }\n");
+    bool qtint = quad_lod_tint();
     if (c->quad_lod_used)  // (quad_lod) gradients from the live pixels of the quad; all four live: as before
         sp(&s, "template <typename T> static inline decltype(T().sample(sampler(), float2())) qlod2(T t, sampler sm, float2 uv, uint lane) {"
                " uint q = lane & 3u, m = uint(static_cast<quad_vote::vote_t>(quad_active_threads_mask()));"
                " float2 nx = quad_shuffle_xor(uv, ushort(1)), ny = quad_shuffle_xor(uv, ushort(2)), nd = quad_shuffle_xor(uv, ushort(3));"
                " bool ax = (m >> (q ^ 1u)) & 1u, ay = (m >> (q ^ 2u)) & 1u, ad = (m >> (q ^ 3u)) & 1u;"
-               " if (ax && ay) return t.sample(sm, uv);"
+               " if (m == 15u) return t.sample(sm, uv);"
                " float2 dx = nx - uv, dy = ny - uv;"
-               " if (ax) dy = float2(-dx.y, dx.x); else if (ay) dx = float2(dy.y, -dy.x);"
-               " else if (ad) dx = dy = (nd - uv) * 0.70710678f; else return t.sample(sm, uv, level(0));"
-               " return t.sample(sm, uv, gradient2d(dx, dy)); }\n");
+               " if (ax && ay) {} else if (ax) dy = float2(-dx.y, dx.x); else if (ay) dx = float2(dy.y, -dy.x);"
+               " else if (ad) dx = dy = (nd - uv) * 0.70710678f; else return %s;"
+               " return %s; }\n", qtint ? "float4(1, 0, 1, 1)" : "t.sample(sm, uv, level(0))",
+           qtint ? "float4(0, 1, 1, 1)" : "t.sample(sm, uv, gradient2d(dx, dy))");
     sp(&s, "static inline float2 hx(uint v, uint swz) { if (swz == 1u) return float2(as_type<float>(v)); float2 h = float2(as_type<half2>(v)); return swz == 2u ? h.xx : swz == 3u ? h.yy : h; }\n");
     // merges on half2 lanes rather than with integer masks: on an M1 (macOS 15.0.1) the Metal compiler miscompiled
     // (old & 0xFFFF0000u) | lo in Link's body shader - the merged low half read back as a constant 512.0 and Link
