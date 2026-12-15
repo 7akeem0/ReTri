@@ -28,6 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - When the game image is upscaled to the window, the HUD, text and menus are drawn at the
   window's resolution, so they stay sharp.
 - Game code build: the slowest files compile first, so a first build takes about a quarter less time.
+- Shaders that discard pixels take their texture detail level from the pixels still drawn beside them, so a
+  decal's edge can't pick a far, blurry texture level and draw a thin outline (from LAS Recomp).
 
 ### Fixed
 - Android: menus in Chinese, Japanese and Korean showed "?" instead of the characters (#246).
