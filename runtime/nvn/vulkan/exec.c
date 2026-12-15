@@ -1515,12 +1515,15 @@ void vk_exec_init(void) {
             frag ? "the driver has them in fragment shaders" : "the driver has no subgroups in fragment shaders",
             sgp.supportedStages, sgp.supportedOperations);
         // (translate.c quad_lod) the sample LOD of shaders whose pixels exit early, from the quad's live pixels: needs
-        // ballots too. LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
+        // ballots too. Off by default on Adreno and Mali until it has run on a device there (fragment subgroup shuffles
+        // hung an Adreno 650, and unused shader code cost Turnip 40% of a pass). LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
         const char *ql = getenv("LARECOMP_VK_QUAD_LOD");
-        maxwell_glsl_quad_lod = ql ? atoi(ql) != 0 : frag && (sgp.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT);
+        bool mobile = g_vk.props.vendorID == 0x5143 || g_vk.props.vendorID == 0x13B5;  // (Qualcomm, Arm)
+        maxwell_glsl_quad_lod = ql ? atoi(ql) != 0 : !mobile && frag && (sgp.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT);
         LOG("[vk] early-exit shaders' sample LOD from the quad's live pixels: %s\n",
             getenv("LARECOMP_NO_QUAD_LOD") ? "off (LARECOMP_NO_QUAD_LOD)" : !maxwell_glsl_quad_lod && ql ? "off (LARECOMP_VK_QUAD_LOD)" :
-            maxwell_glsl_quad_lod && !maxwell_glsl_quad_deriv ? "on" : "off (no fragment ballots / shuffles)");
+            maxwell_glsl_quad_lod && !maxwell_glsl_quad_deriv ? "on" : !ql && mobile ? "off (default for this GPU)" :
+            "off (no fragment ballots / shuffles)");
     }
     {   // the HSV recolour behind a specialization constant (shader.h maxwell_glsl_tint_branch), by default on Adreno and
         // Mali: unused, its code still cost Turnip 40% of the house's lit pass (720p, Adreno 650: 8.3 -> 5.0 ms without

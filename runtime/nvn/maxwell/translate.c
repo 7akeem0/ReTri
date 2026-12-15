@@ -2612,6 +2612,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
     bool qtint = quad_lod_tint();
     if (c->quad_lod_used)  // (quad_lod) as the MSL qlod2; the subgroup's quads are its lanes 4k..4k+3, xor 1: x, 2: y.
         // The neighbours through quad swaps where the fragment quad shuffles are (maxwell_glsl_quad_ops, #147).
+        // Vulkan doesn't promise that a ballot counts helper invocations (RADV / RDNA4 leaves them out of non-quad
+        // subgroup operations, #147). Where it doesn't, a lone pixel at any triangle edge would sample level 0 and
+        // thin, minified edges would sparkle, so a pixel with no live neighbour keeps the plain sample (as before).
         sp(&s, "vec4 qlod2(sampler2D t, vec2 uv) {"
                " uint l = gl_SubgroupInvocationID, q = l & 3u; uvec4 b = subgroupBallot(true); uint m = (b[l >> 5] >> (l & 28u)) & 15u;"
                " %s"
@@ -2623,7 +2626,7 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
                " return %s; }\n",
            maxwell_glsl_quad_ops ? "vec2 nx = subgroupQuadSwapHorizontal(uv), ny = subgroupQuadSwapVertical(uv), nd = subgroupQuadSwapDiagonal(uv);"
                                  : "vec2 nx = subgroupShuffleXor(uv, 1u), ny = subgroupShuffleXor(uv, 2u), nd = subgroupShuffleXor(uv, 3u);",
-           qtint ? "vec4(1, 0, 1, 1)" : "textureLod(t, uv, 0.0f)", qtint ? "vec4(0, 1, 1, 1)" : "textureGrad(t, uv, dx, dy)");
+           qtint ? "vec4(1, 0, 1, 1)" : "texture(t, uv)", qtint ? "vec4(0, 1, 1, 1)" : "textureGrad(t, uv, dx, dy)");
     if (c->quad_used)  // (maxwell_glsl_quad_deriv) the quad neighbour's value: v + its fine derivative, by the pixel's side
         sp(&s, "float qswap1(float v) { float d = dFdxFine(v); return (int(gl_FragCoord.x) & 1) == 0 ? v + d : v - d; }\n"
                "float qswap2(float v) { float d = dFdyFine(v); return (int(gl_FragCoord.y) & 1) == 0 ? v + d : v - d; }\n"
