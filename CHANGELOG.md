@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Settings > Language: English (UK). The game shows dates day first, as on a British console; the old English is
+  now English (US). Auto picks English (UK) for British, Irish, Australian and New Zealand English.
 - Controller pop-up: a small notice in the top right corner when a controller connects or disconnects, on the start
   screen and in game. New Settings tab Interface turns it off (Notifications > Device Notifications).
 - Discord Rich Presence on Mac, Windows and Linux: Discord shows "Playing ReTri" while the app is open. On by
