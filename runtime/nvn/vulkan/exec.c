@@ -1515,14 +1515,13 @@ void vk_exec_init(void) {
             frag ? "the driver has them in fragment shaders" : "the driver has no subgroups in fragment shaders",
             sgp.supportedStages, sgp.supportedOperations);
         // (translate.c quad_lod) the sample LOD of shaders whose pixels exit early, from the quad's live pixels: needs
-        // ballots too. Tested on NVIDIA (RTX 3080 Ti, Windows driver 610.88: the ballot counts helpers, the fallback
-        // only on decal edges). Off by default on Adreno and Mali until it has run on a device there (fragment subgroup
-        // shuffles hung an Adreno 650, and unused shader code cost Turnip 40% of a pass), and on AMD until it is seen
-        // with LARECOMP_QUAD_LOD_TINT (RADV leaves helpers out of non-quad subgroup operations, #147: the fallback
-        // would take every partly covered quad). LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
+        // ballots too. By default only on NVIDIA, where it was seen with LARECOMP_QUAD_LOD_TINT (RTX 3080 Ti, Windows
+        // driver 610.88: the ballot counts helpers, the fallback only on decal edges). Vulkan doesn't promise that a
+        // ballot counts helpers (RADV leaves them out of non-quad subgroup operations, #147), and where it doesn't the
+        // fallback takes every partly covered quad; fragment subgroup shuffles hung an Adreno 650, and unused shader
+        // code cost Turnip 40% of a pass. Other GPUs join once seen with the tint. LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
         const char *ql = getenv("LARECOMP_VK_QUAD_LOD");
-        uint32_t ven = g_vk.props.vendorID;
-        bool untested = ven == 0x5143 || ven == 0x13B5 || ven == 0x1002;  // (Qualcomm, Arm, AMD)
+        bool untested = g_vk.props.vendorID != 0x10DE;  // (NVIDIA)
         maxwell_glsl_quad_lod = ql ? atoi(ql) != 0 : !untested && frag && (sgp.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT);
         LOG("[vk] early-exit shaders' sample LOD from the quad's live pixels: %s\n",
             getenv("LARECOMP_NO_QUAD_LOD") ? "off (LARECOMP_NO_QUAD_LOD)" : !maxwell_glsl_quad_lod && ql ? "off (LARECOMP_VK_QUAD_LOD)" :
