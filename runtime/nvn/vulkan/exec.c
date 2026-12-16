@@ -1518,8 +1518,9 @@ void vk_exec_init(void) {
         // ballots too. By default only on NVIDIA, where it was seen with LARECOMP_QUAD_LOD_TINT (RTX 3080 Ti, Windows
         // driver 610.88: the ballot counts helpers, the fallback only on decal edges). Vulkan doesn't promise that a
         // ballot counts helpers (RADV leaves them out of non-quad subgroup operations, #147), and where it doesn't the
-        // fallback takes every partly covered quad; fragment subgroup shuffles hung an Adreno 650, and unused shader
-        // code cost Turnip 40% of a pass. Other GPUs join once seen with the tint. LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
+        // fallback takes every partly covered quad. Adreno 740 (Turnip 26.3.0, Retroid Pocket 6): right with the tint,
+        // no hang, but Hyrule Castle town 46 -> 41 fps, so off there (the 650 has no fragment ballots). Other GPUs join
+        // once seen with the tint. LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
         const char *ql = getenv("LARECOMP_VK_QUAD_LOD");
         bool untested = g_vk.props.vendorID != 0x10DE;  // (NVIDIA)
         maxwell_glsl_quad_lod = ql ? atoi(ql) != 0 : !untested && frag && (sgp.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT);
