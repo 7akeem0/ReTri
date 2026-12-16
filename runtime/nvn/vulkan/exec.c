@@ -1514,6 +1514,22 @@ void vk_exec_init(void) {
             qe ? "LARECOMP_VK_QUAD_DERIV" : qo ? "LARECOMP_VK_QUAD_OPS" :
             frag ? "the driver has them in fragment shaders" : "the driver has no subgroups in fragment shaders",
             sgp.supportedStages, sgp.supportedOperations);
+        // (translate.c quad_lod) the sample LOD of shaders whose pixels exit early, from the quad's live pixels: needs
+        // ballots too. By default only on NVIDIA, where it was seen with LARECOMP_QUAD_LOD_TINT (RTX 3080 Ti, Windows
+        // driver 610.88: the ballot counts helpers, the fallback only on decal edges). Vulkan doesn't promise that a
+        // ballot counts helpers (RADV leaves them out of non-quad subgroup operations, #147), and where it doesn't the
+        // fallback takes every partly covered quad. Adreno 740 (Turnip 26.3.0, Retroid Pocket 6): right with the tint,
+        // no hang, but Hyrule Castle town 46 -> 41 fps, so off there (the 650 has no fragment ballots). Intel UHD 770
+        // (Windows driver 101.7085): right with the tint, but the Field's GPU time 12.4 -> 13.2 ms, so off. EoW shows no
+        // outline it fixes, so it goes on only where it costs nothing. Other GPUs join once seen with the tint.
+        // LARECOMP_VK_QUAD_LOD=0 / =1 overrides.
+        const char *ql = getenv("LARECOMP_VK_QUAD_LOD");
+        bool untested = g_vk.props.vendorID != 0x10DE;  // (NVIDIA)
+        maxwell_glsl_quad_lod = ql ? atoi(ql) != 0 : !untested && frag && (sgp.supportedOperations & VK_SUBGROUP_FEATURE_BALLOT_BIT);
+        LOG("[vk] early-exit shaders' sample LOD from the quad's live pixels: %s\n",
+            getenv("LARECOMP_NO_QUAD_LOD") ? "off (LARECOMP_NO_QUAD_LOD)" : !maxwell_glsl_quad_lod && ql ? "off (LARECOMP_VK_QUAD_LOD)" :
+            maxwell_glsl_quad_lod && !maxwell_glsl_quad_deriv ? "on" : !ql && untested ? "off (default for this GPU)" :
+            "off (no fragment ballots / shuffles)");
     }
     {   // the HSV recolour behind a specialization constant (shader.h maxwell_glsl_tint_branch), by default on Adreno and
         // Mali: unused, its code still cost Turnip 40% of the house's lit pass (720p, Adreno 650: 8.3 -> 5.0 ms without
