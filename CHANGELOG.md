@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   can't read, so ReTri skips it and uses its own fonts (#270).
 - Android: Quit in the menu now has a Quit button that closes the game. On iPhone and iPad, where apps don't close
   themselves, the entry is gone (#259).
+- Settings > Interface: Back in the Notifications list goes back to the left column instead of closing
+  Settings.
 
 ## [0.2.2] - 2026-12-11
 

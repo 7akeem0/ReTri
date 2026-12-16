@@ -31,3 +31,5 @@ void notice_panel(ImDrawList *dl, ImVec2 a, ImVec2 b, float alpha, float scale);
 
 // The Settings' Interface page (menu.mm tabs_body)
 void interface_draw(float scale);
+// B / Esc this frame went back from its right column to the left one (menu.mm / launcher.mm: don't close too)
+bool interface_took_back(void);

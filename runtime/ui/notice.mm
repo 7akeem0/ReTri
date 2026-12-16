@@ -355,6 +355,9 @@ void notice_draw(ImVec2 ds, float scale, ImFont *font) {
 
 // ---- Settings > Interface
 
+static int g_iface_back_frame = -10;  // the frame B / Esc went back to the left column (the menu mustn't close on it)
+bool interface_took_back(void) { return g_iface_back_frame == ImGui::GetFrameCount(); }
+
 void interface_draw(float scale) {
     // Notifications on the left (its value: which kinds are on), its kinds on the right: All / None, then each kind
     // (user 2026-12-06). One kind so far.
@@ -364,7 +367,16 @@ void interface_draw(float scale) {
     const int nk = sizeof kinds / sizeof kinds[0];
     int on = 0;
     for (bool *k : kinds) on += *k;
-    if (in_right && (opt_pressed_back() || (opt_pressed_left() && !opt_focused_lr()))) focus_right = -1;
+    static int last_frame = -10;
+    int frame = ImGui::GetFrameCount();
+    if (frame - last_frame > 1) in_right = false, focus_right = 0;  // (back on the tab: the cursor starts on the left)
+    last_frame = frame;
+    // B / Esc in the right column (and Left on a row that doesn't step with it): back to Notifications. The menu and
+    // the start screen ask interface_took_back(), or the same B closed Settings too (PR #276's Windows run).
+    if (in_right && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+        if (opt_pressed_back()) focus_right = -1, g_iface_back_frame = frame;
+        else if (opt_pressed_left() && !opt_focused_lr()) focus_right = -1;
+    }
 
     opt_begin("##interface", scale, true);
     opt_section("Interface");
