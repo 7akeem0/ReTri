@@ -673,6 +673,7 @@ static void require_cpu(void) {
 
 // Fatal error (rt_fatal_trace): what happened in plain words (runtime/crash_explain.c) in a message box, when there is
 // no console; the technical lines stay in the log.
+static bool fatal_box_apart(const char *text);
 void plat_fatal_notice(void) {
     log_tee_drain(false);
     publish_log();
@@ -680,7 +681,14 @@ void plat_fatal_notice(void) {
     rt_crash_explain(text, sizeof text, g_log_path);
     if (!g_log_path[0]) return;
     fflush(stderr);
+    if (crashreport_active() && fatal_box_apart(text)) return;
     MessageBoxA(NULL, text, "ReTri", MB_ICONERROR | MB_OK);
+}
+
+// (--crash-notice: the box comes up after crashpad has ended the game, when the foreground has passed to a launcher,
+// Steam or Explorer - without these it may only flash in the taskbar)
+void plat_fatal_box(const char *text) {
+    MessageBoxA(NULL, text, "ReTri", MB_ICONERROR | MB_OK | MB_SETFOREGROUND | MB_TOPMOST);
 }
 
 bool plat_module_name(uint64_t pc, char *out, size_t n) {
@@ -794,6 +802,36 @@ static void append_arg(char *out, size_t cap, const char *a) {
     }
     if (q && n + 1 < cap) out[n++] = '"';
     out[n] = 0;
+}
+
+// Crash reports on: the box in a process of its own, so crashpad's filter gets the crash now rather than once it's
+// closed (platform.h plat_fatal_box). Not plat_spawn: its job would end the box with this process, which crashpad's
+// handler ends once the dump is written.
+static bool fatal_box_apart(const char *text) {
+    static volatile LONG started;  // (two threads crashing at once: one box, and the buffers below not shared)
+    if (InterlockedExchange(&started, 1)) return true;
+    char exe[MAX_PATH];
+    if (!plat_exe_path(exe, sizeof exe)) return false;
+    static char cmd[8192];
+    static wchar_t wcmd[8192], wexe[MAX_PATH];
+    cmd[0] = 0;
+    append_arg(cmd, sizeof cmd, exe);
+    append_arg(cmd, sizeof cmd, "--crash-notice");
+    append_arg(cmd, sizeof cmd, text);
+    if (!MultiByteToWideChar(CP_UTF8, 0, cmd, -1, wcmd, 8192) ||
+        !MultiByteToWideChar(CP_UTF8, 0, exe, -1, wexe, MAX_PATH))
+        return false;
+    STARTUPINFOW si = {.cb = sizeof si};
+    PROCESS_INFORMATION pi;
+    // (out of a job the game may run in - a launcher's - when it allows that: one that ends with the game ends the box)
+    DWORD flags = CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB;
+    if (!CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, flags, NULL, NULL, &si, &pi) &&
+        !CreateProcessW(wexe, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+        return false;
+    AllowSetForegroundWindow(pi.dwProcessId);  // (this process has the foreground still: the box may take it)
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return true;
 }
 
 // No exec() on Windows: start the new process with the same console / standard handles, wait for it, and exit with

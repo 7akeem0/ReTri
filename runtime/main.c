@@ -485,6 +485,7 @@ int main(int argc, char **argv, char **envp, char **apple) {
 int main(int argc, char **argv, char **envp) {
     crashreport_move_env(argc, argv, envp, NULL);  // (the kernel's environment strings: runtime/crashreport.h)
 #endif
+    if (crashreport_notice_main(argc, argv)) return 0;  // (the crash box, started by a crashing copy: plat_fatal_box)
     bool list_settings = false, prepare = false;
     int code = cli_options(argc, argv, &list_settings, &prepare);
     if (code >= 0) return code;
