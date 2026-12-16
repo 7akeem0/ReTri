@@ -26,6 +26,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -374,23 +375,49 @@ static int eow_icon_identify(const NvnTexture *t, uint64_t total) {
     return -1;
 }
 
-// The icon on the HUD's Y (slot 0) or X (1) button. Where the HUD's buttons are known (runtime/hle/hud_eow.c), the
-// icon drawn there; else, for Y, the one icon the HUD draws in play. When none is (a cutscene) or the slot can't be
+// Where the Y, X and A letters (ButtonY_00^w ..: the HUD's buttons' and the prompts') were last drawn: a few per frame
+static struct { float x, y; _Atomic uint64_t at; } g_letter_at[3][8];
+static _Atomic unsigned g_letter_next[3];
+
+// (the icon seen in the last few frames within r of x, y; *n: how many, up to 2. The render thread is a frame or two
+// behind.)
+static int eow_icon_near(float x, float y, float r, uint64_t now, int *n) {
+    int one = -1;
+    *n = 0;
+    for (int i = 0; i < g_nicons && *n < 2; i++)
+        if (now - g_icon_seen[i] < 150000000ull && fabsf(g_icon_at[i][0] - x) < r && fabsf(g_icon_at[i][1] - y) < r) one = i, ++*n;
+    return one;
+}
+
+// The icon on the HUD's Y (slot 0), X (1) or A (2) button. Where the HUD's buttons are known (runtime/hle/hud_eow.c),
+// the icon drawn there; else, for Y, the one icon the HUD draws in play. When none is (a cutscene) or the slot can't be
 // told (the echo list, the menus: many at once), the last one stays. NULL until one is seen.
+// Swordfighter Form has its own buttons (#278): the sword on Y, the bow on X, bombs on A, each shown once Link has it
+// and placed by how many there are. Each is told by the letter on it, drawn 42 units up and left of its icon (as on
+// the other layouts' buttons). Out of the form A has none.
 const char *texpatch_eow_slot_icon(int slot) {
     extern bool hud_eow_slot_at(int slot, float *x, float *y);
-    static int last[2] = {-1, -1};
-    if (!g_icon_seen || slot < 0 || slot > 1) return NULL;
-    uint64_t now = plat_now_ns(), recent = 150000000ull;  // (a few frames; the render thread is a frame or two behind)
-    float sx, sy;
-    int one = -1, n = 0;
-    if (hud_eow_slot_at(slot, &sx, &sy)) {
+    extern int hud_eow_link_parts(float xy[3][2]);
+    static int last[3] = {-1, -1, -1};
+    static bool link;  // (Swordfighter Form's buttons were up)
+    if (!g_icon_seen || slot < 0 || slot > 2) return NULL;
+    uint64_t now = plat_now_ns();
+    float xy[3][2], sx, sy;
+    int one = -1, n = 0, np = hud_eow_link_parts(xy);
+    if ((np > 0) != link) link = np > 0, last[0] = last[1] = last[2] = -1;  // (the other layout's icons)
+    if (link) {
+        for (int k = 0; k < np && one < 0; k++)
+            for (int j = 0; j < 8; j++)
+                if (now - g_letter_at[slot][j].at < 150000000ull && fabsf(g_letter_at[slot][j].x + 42 - xy[k][0]) < 20 &&
+                    fabsf(g_letter_at[slot][j].y + 42 - xy[k][1]) < 20) {
+                    if ((one = eow_icon_near(xy[k][0], xy[k][1], 30, now, &n)) < 0) one = -2;
+                    break;
+                }
+        if (one == -1) return NULL;  // (no button with this letter: Link hasn't that item)
+    } else if (slot < 2 && hud_eow_slot_at(slot, &sx, &sy)) one = eow_icon_near(sx, sy, 60, now, &n);
+    else if (slot == 0)
         for (int i = 0; i < g_nicons && n < 2; i++)
-            if (now - g_icon_seen[i] < recent && fabsf(g_icon_at[i][0] - sx) < 60 && fabsf(g_icon_at[i][1] - sy) < 60) one = i, n++;
-    } else if (slot == 0) {
-        for (int i = 0; i < g_nicons && n < 2; i++)
-            if (now - g_icon_seen[i] < recent) one = i, n++;
-    }
+            if (now - g_icon_seen[i] < 150000000ull) one = i, n++;
     if (n == 1) last[slot] = one;
     return last[slot] >= 0 ? g_icons[last[slot]].name : NULL;
 }
@@ -402,6 +429,11 @@ void texpatch_note_draw_at(int id, const float *ui, uint64_t size) {
         bool ok = ui && size >= 24 * 4;
         g_icon_at[id - TEXPATCH_EOW_ICON_BASE][0] = ok ? ui[19] : NAN;
         g_icon_at[id - TEXPATCH_EOW_ICON_BASE][1] = ok ? ui[23] : NAN;
+    }
+    int r = id >= 0 && id < g_nrefs ? g_refs[id].role : 0, k = r == R_Y ? 0 : r == R_X ? 1 : r == R_A ? 2 : -1;
+    if (k >= 0 && ui && size >= 24 * 4) {  // (the HUD's buttons' letters: which is which in Swordfighter Form)
+        unsigned j = atomic_fetch_add(&g_letter_next[k], 1) % 8;
+        g_letter_at[k][j].x = ui[19], g_letter_at[k][j].y = ui[23], g_letter_at[k][j].at = plat_now_ns();
     }
     texpatch_note_draw(id);
 }
