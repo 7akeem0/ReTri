@@ -606,6 +606,7 @@ typedef struct {
     long cost;  // UNIT_* before it is compiled: the expected compile time (unit_cost)
 } Unit;
 enum { UNIT_NEW = -3, UNIT_STARTED = -2, UNIT_DONE = -1 };
+enum { HEAVY_UNIT = 6000 };  // (a cost from which a file is one of the few that need gigabytes to compile: below)
 
 typedef struct {
     Unit *u;
@@ -832,8 +833,15 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     int queued[2] = {0, 0};  // chunk files of each module put in units so far
     bool tables[2] = {false, false};
     int checked = 0, jobs = o->jobs < 1 ? 1 : o->jobs > 64 ? 64 : o->jobs;
-    struct { PlatProc p; int unit; } run[64];
+    struct { PlatProc p; int unit; bool heavy; } run[64];
     int nrun = 0;
+    // The files of HEAVY_UNIT `case`s or more also take the most memory, so only a few of them compile at once: EoW
+    // 1.0.2 has seven, three of them needing 1.9-2.9 GB each (every other file 1 GB or less; clang on a Mac,
+    // 2026-12-16). Slowest first started those three together, 6.3-6.9 GB at 8 jobs against 5.0 GB in file order,
+    // too much with the jobs at RAM GB - 2 (launcher.mm) on 8 GB phones and PCs. Simulated from each file's time and
+    // memory: one at a time up to 9 jobs, two up to 13 and so on keeps the peak near file order's and costs no time
+    // from 4 to 8 jobs (the seven take about 480 s one after another, as long as the rest of the build at 8 jobs).
+    int heavy_cap = jobs < 6 ? 1 : (jobs - 2) / 4, nheavy = 0;
     int reused = 0, compiled = 0;
     unsigned long long done_bytes = 0;
     double shown = 0;
@@ -906,10 +914,13 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         while (nrun < jobs) {
             int pick = -1;
             for (int k = 0; k < units.n; k++)
-                if (units.u[k].cost >= 0 && (pick < 0 || units.u[k].cost > units.u[pick].cost)) pick = k;
+                if (units.u[k].cost >= 0 && (units.u[k].cost < HEAVY_UNIT || nheavy < heavy_cap) &&
+                    (pick < 0 || units.u[k].cost > units.u[pick].cost)) pick = k;
             if (pick < 0) break;
             PlatProc p = start_compile(&t, &units.u[pick]);
             if (!p) { snprintf(why, why_size, LN("the compiler didn't start")); ok = false; break; }
+            run[nrun].heavy = units.u[pick].cost >= HEAVY_UNIT;
+            nheavy += run[nrun].heavy;
             units.u[pick].cost = UNIT_STARTED;
             run[nrun].p = p, run[nrun].unit = pick;
             nrun++;
@@ -931,6 +942,7 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             }
             done_bytes += u->bytes;
             u->cost = UNIT_DONE;
+            nheavy -= run[k].heavy;
             run[k--] = run[--nrun];
         }
         if (!ok) break;
