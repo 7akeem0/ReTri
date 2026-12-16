@@ -70,6 +70,11 @@ extern "C" bool lasgen_run(const LasgenOptions *o, char *why, size_t n) {
         if (!fp) { snprintf(why, n, "%s: cannot write", o->name); return false; }
         if (i < 3) fprintf(fp, "int %s_%03d(void) { return %d; }\n", o->name, i, i);
         else fprintf(fp, "int %s_table(void) { return 3; }\n", o->name);
+        if (i < 2 && !strcmp(o->name, "main")) {  // (two of the biggest files: gamebuild.c's HEAVY_UNIT `case`s)
+            fputs("/*", fp);
+            for (int k = 0; k < 6000; k++) fputs(" case ", fp);
+            fputs("*/\n", fp);
+        }
         fclose(fp);
         if (i == 3) break;
         snprintf(line, sizeof line, "%s: progress %d/3 files %d", o->name, i + 1, i + 1);
@@ -127,6 +132,7 @@ with tempfile.TemporaryDirectory() as temporary:
         _fields_=[('progress',PROGRESS),('jobs',ct.c_int),('cancelled',CANCEL),
                   ('target',ct.c_int),('ios_kit',ct.c_void_p)]  # (GAMEBUILD_HOST, no kit)
     processes={}; launched=[]; next_id=0; fail_compile=False; fail_link=False
+    heavy={}; most_heavy=0  # (compiles of main_000 / main_001 running, the most at once)
     @SPAWN
     def spawn(args, log, append):
         global next_id, fail_compile, fail_link
@@ -144,15 +150,19 @@ with tempfile.TemporaryDirectory() as temporary:
                 creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0,
                 start_new_session=os.name!='nt')
         finally: stream.close()
-        next_id+=1; processes[next_id]=p; return next_id
+        next_id+=1; processes[next_id]=p
+        global most_heavy
+        if any(a.endswith(('main_000.c','main_001.c')) for a in command):
+            heavy[next_id]=True; most_heavy=max(most_heavy,len(heavy))
+        return next_id
     @WAIT
     def wait(pid,block):
         p=processes[pid]; result=p.wait() if block else p.poll()
         if result is None:return -1
-        del processes[pid];return result
+        del processes[pid];heavy.pop(pid,None);return result
     @KILL
     def kill(pid):
-        p=processes.pop(pid)
+        p=processes.pop(pid);heavy.pop(pid,None)
         if p.poll() is None:
             if os.name=='nt': subprocess.run(['taskkill','/PID',str(p.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             else: os.killpg(p.pid,signal.SIGKILL)
@@ -215,7 +225,12 @@ with tempfile.TemporaryDirectory() as temporary:
         (resources/'runtime/cpu.h').write_text('/* changed header */\n')
         assert run(),why.value
         assert len(generators())==2 and len(compiles())==9
-        print('Build scheduler: cancellation/resume, cleanup, repair, failed-build preservation, compiler relocation and invalidation passed')
+        # the biggest files one at a time below 6 jobs (both would start together slowest first)
+        options.jobs=4;most_heavy=0
+        (resources/'runtime/cpu.h').write_text('/* changed header again */\n')
+        assert run(),why.value
+        assert len(compiles())==9 and most_heavy==1,most_heavy
+        print('Build scheduler: cancellation/resume, cleanup, repair, failed-build preservation, compiler relocation, invalidation and the cap on the biggest files passed')
     finally:
         for pid in list(processes): kill(pid)
         if os.name=='nt':
