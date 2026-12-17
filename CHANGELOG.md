@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   very small window.
 - Less stutter the first time some places and effects show: 218 more shader variants are prepared on the start
   screen.
+- Android, iPhone and iPad: in Swordfighter Form the on-screen Y, X and A buttons show the sword, bow and bombs the
+  HUD shows, instead of the wrong icons (#278).
 
 ## [0.2.2] - 2026-12-11
 
