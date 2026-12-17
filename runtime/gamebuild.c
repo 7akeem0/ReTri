@@ -840,14 +840,20 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     // The files of HEAVY_UNIT `case`s or more also take the most memory: EoW 1.0.2 has seven, three of them needing
     // 1.9-2.9 GB each; every other file 1 GB or less, 0.1 GB on average (clang on a Mac, 2026-12-16). Slowest first
     // starts those three together, too much where the jobs are already RAM GB - 2 (launcher.mm: 8 GB phones and PCs).
-    // So a second one starts only if it fits RAM GB - 2 counting 3 GB each and 0.5 GB for each other job (once every
-    // file is known, only as many as are left): one at a time there, several when only they are left, no limit with
-    // RAM to spare. Not one at a time everywhere: in a row they take longer than the whole build (zig cc on
+    // So a second one starts only if it fits RAM GB - RAM_SPARED counting 3 GB each and 0.5 GB for each other job
+    // (once every file is known, only as many as are left): one at a time there, several when only they are left, no
+    // limit with RAM to spare. RAM_SPARED is a GB more than the jobs leave free (the generator, the largest small
+    // files first), one more on Android, which ends apps rather than swapping and where zig's memory isn't measured. Not one at a time everywhere: in a row they take longer than the whole build (zig cc on
     // Windows at 8 jobs: one alone 441 s, the seven 811 s, the build 745 s -> 832 s). At 8 jobs (as on 10 GB) on an
     // M3 Max: peak compiler memory 7.2 / 8.4 GB -> 5.0 / 5.5 / 6.3 GB, 300 / 305 s -> 340 s; at 4 jobs 4.9 -> 4.3 GB.
     PlatSysInfo si = {0};
     plat_system_info(&si);
-    int budget = (si.ram ? (int)(si.ram >> 30) - 2 : jobs) * 10, nheavy = 0;  // (tenths of a GB; unknown: launcher.mm's)
+#ifdef __ANDROID__
+    enum { RAM_SPARED = 4 };
+#else
+    enum { RAM_SPARED = 3 };
+#endif
+    int budget = (si.ram ? (int)(si.ram >> 30) - RAM_SPARED : jobs) * 10, nheavy = 0;  // (tenths of a GB; unknown: launcher.mm's)
     int reused = 0, compiled = 0;
     unsigned long long done_bytes = 0;
     double shown = 0;

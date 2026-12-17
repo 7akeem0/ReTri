@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as temporary:
             fail_compile=fail_link=False
             command=[sys.executable,'-c','import sys;print("synthetic failure");sys.exit(7)']
         big=any(a.endswith(('main_000.c','main_001.c','main_002.c')) for a in command)
-        hold=0.5 if big else 0.2 if hold_small else 0  # (held open, so ones allowed together overlap whatever the timing)
+        hold=(1.5 if hold_small else 0.5) if big else 0.2 if hold_small else 0  # (held open, so ones allowed together overlap whatever the timing)
         if hold and '-c' in command:
             command=[sys.executable,'-c','import subprocess,sys,time;r=subprocess.call(sys.argv[1:]);time.sleep(%g);sys.exit(r)'%hold]+command
         stream=open(log.decode(),'ab' if append else 'wb')
@@ -240,9 +240,11 @@ with tempfile.TemporaryDirectory() as temporary:
         assert run(),why.value
         assert len(compiles())==9 and most_heavy==1,most_heavy
         library.test_set_ram.argtypes=[ct.c_uint64]
-        # (RAM GB - 2 counting 3 GB for each big file and 0.5 GB for each other job)
+        # (RAM GB - 3 counting 3 GB for each big file and 0.5 GB for each other job)
         for jobs,gb,most,beside,hold in ((4,7,1,1,False),  # known and short: one
-                                         (4,8,2,1,True),   # one beside the other files, two once only they are left
+                                         (4,9,2,1,True),   # one beside the other files, two once only they are left
+                                         (4,10,2,2,True),  # two beside the other files
+                                         (10,0,3,2,True),  # RAM unknown: as if jobs GB, launcher.mm's
                                          (10,64,3,3,False)):  # RAM to spare: no limit
             options.jobs=jobs;most_heavy=most_beside=0;hold_small=hold;library.test_set_ram(gb<<30)
             (resources/'runtime/cpu.h').write_text('/* changed header, %d jobs, %d GB */\n'%(jobs,gb))
