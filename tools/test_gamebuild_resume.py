@@ -70,7 +70,7 @@ extern "C" bool lasgen_run(const LasgenOptions *o, char *why, size_t n) {
         if (!fp) { snprintf(why, n, "%s: cannot write", o->name); return false; }
         if (i < 3) fprintf(fp, "int %s_%03d(void) { return %d; }\n", o->name, i, i);
         else fprintf(fp, "int %s_table(void) { return 3; }\n", o->name);
-        if (i < 2 && !strcmp(o->name, "main")) {  // (two of the biggest files: gamebuild.c's HEAVY_UNIT `case`s)
+        if (i < 3 && !strcmp(o->name, "main")) {  // (three of the biggest files: gamebuild.c's HEAVY_UNIT `case`s)
             fputs("/*", fp);
             for (int k = 0; k < 6000; k++) fputs(" case ", fp);
             fputs("*/\n", fp);
@@ -132,7 +132,7 @@ with tempfile.TemporaryDirectory() as temporary:
         _fields_=[('progress',PROGRESS),('jobs',ct.c_int),('cancelled',CANCEL),
                   ('target',ct.c_int),('ios_kit',ct.c_void_p)]  # (GAMEBUILD_HOST, no kit)
     processes={}; launched=[]; next_id=0; fail_compile=False; fail_link=False
-    heavy={}; most_heavy=0  # (compiles of main_000 / main_001 running, the most at once)
+    heavy={}; most_heavy=0  # (compiles of the biggest files, main_00x, running: the most at once)
     @SPAWN
     def spawn(args, log, append):
         global next_id, fail_compile, fail_link
@@ -144,6 +144,9 @@ with tempfile.TemporaryDirectory() as temporary:
         elif (fail_compile and '-c' in command) or (fail_link and '-c' not in command):
             fail_compile=fail_link=False
             command=[sys.executable,'-c','import sys;print("synthetic failure");sys.exit(7)']
+        big=any(a.endswith(('main_000.c','main_001.c','main_002.c')) for a in command)
+        if big and '-c' in command:  # (held open half a second, so uncapped ones would overlap whatever the timing)
+            command=[sys.executable,'-c','import subprocess,sys,time;r=subprocess.call(sys.argv[1:]);time.sleep(0.5);sys.exit(r)']+command
         stream=open(log.decode(),'ab' if append else 'wb')
         try:
             p=subprocess.Popen(command,stdout=stream,stderr=subprocess.STDOUT,
@@ -152,7 +155,7 @@ with tempfile.TemporaryDirectory() as temporary:
         finally: stream.close()
         next_id+=1; processes[next_id]=p
         global most_heavy
-        if any(a.endswith(('main_000.c','main_001.c')) for a in command):
+        if big:
             heavy[next_id]=True; most_heavy=max(most_heavy,len(heavy))
         return next_id
     @WAIT
@@ -225,11 +228,15 @@ with tempfile.TemporaryDirectory() as temporary:
         (resources/'runtime/cpu.h').write_text('/* changed header */\n')
         assert run(),why.value
         assert len(generators())==2 and len(compiles())==9
-        # the biggest files one at a time below 6 jobs (both would start together slowest first)
+        # the biggest files one at a time below 6 jobs (all three would start together slowest first)
         options.jobs=4;most_heavy=0
         (resources/'runtime/cpu.h').write_text('/* changed header again */\n')
         assert run(),why.value
         assert len(compiles())==9 and most_heavy==1,most_heavy
+        options.jobs=10;most_heavy=0  # ((10 - 2) / 4: two at once)
+        (resources/'runtime/cpu.h').write_text('/* changed header a third time */\n')
+        assert run(),why.value
+        assert len(compiles())==9 and most_heavy==2,most_heavy
         print('Build scheduler: cancellation/resume, cleanup, repair, failed-build preservation, compiler relocation, invalidation and the cap on the biggest files passed')
     finally:
         for pid in list(processes): kill(pid)
