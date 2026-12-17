@@ -507,14 +507,15 @@ OPTNONE = {}
 
 
 def write_if_changed(path, text):
-    """Leaves unchanged chunks untouched so make only recompiles what a patch affected."""
+    """Leaves unchanged chunks untouched so make only recompiles what a patch affected. Always LF line ends, as
+    runtime/gen/ writes: on Windows text mode wrote CRLF, so test_gen_cpp.py's byte compare failed on every file."""
     try:
-        with open(path) as f:
+        with open(path, newline='') as f:
             if f.read() == text:
                 return
     except FileNotFoundError:
         pass
-    with open(path, 'w') as f:
+    with open(path, 'w', newline='\n') as f:
         f.write(text)
 
 
