@@ -837,10 +837,10 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     int nrun = 0;
     // The files of HEAVY_UNIT `case`s or more also take the most memory, so only a few of them compile at once: EoW
     // 1.0.2 has seven, three of them needing 1.9-2.9 GB each (every other file 1 GB or less; clang on a Mac,
-    // 2026-12-16). Slowest first started those three together, 6.3-6.9 GB at 8 jobs against 5.0 GB in file order,
-    // too much with the jobs at RAM GB - 2 (launcher.mm) on 8 GB phones and PCs. Simulated from each file's time and
-    // memory: one at a time up to 9 jobs, two up to 13 and so on keeps the peak near file order's and costs no time
-    // from 4 to 8 jobs (the seven take about 480 s one after another, as long as the rest of the build at 8 jobs).
+    // 2026-12-16). Slowest first started those three together: too much with the jobs at RAM GB - 2 (launcher.mm)
+    // on 8 GB phones and PCs. One at a time up to 9 jobs, two up to 13 and so on; a cold build on the start screen,
+    // EoW 1.0.2 on an M3 Max: at 8 jobs peak compiler memory 7.2 / 8.4 GB -> 5.0 / 5.5 / 6.3 GB, 300 / 305 s -> 340 s;
+    // at 4 jobs 4.9 -> 4.3 GB.
     int heavy_cap = jobs < 6 ? 1 : (jobs - 2) / 4, nheavy = 0;
     int reused = 0, compiled = 0;
     unsigned long long done_bytes = 0;
