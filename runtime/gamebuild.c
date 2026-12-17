@@ -606,7 +606,9 @@ typedef struct {
     long cost;  // UNIT_* before it is compiled: the expected compile time (unit_cost)
 } Unit;
 enum { UNIT_NEW = -3, UNIT_STARTED = -2, UNIT_DONE = -1 };
-enum { HEAVY_UNIT = 6000 };  // (a cost from which a file is one of the few that need gigabytes to compile: below)
+// (a cost from which a file is one of the few that need gigabytes to compile, and what one is counted to take beside
+// the others, in tenths of a GB: below)
+enum { HEAVY_UNIT = 6000, HEAVY_TENTHS = 30, SMALL_TENTHS = 5 };
 
 typedef struct {
     Unit *u;
@@ -836,16 +838,16 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     struct { PlatProc p; int unit; bool heavy; } run[64];
     int nrun = 0;
     // The files of HEAVY_UNIT `case`s or more also take the most memory: EoW 1.0.2 has seven, three of them needing
-    // 1.9-2.9 GB each (every other file 1 GB or less; clang on a Mac, 2026-12-16). Slowest first starts those three
-    // together, too much where the jobs are already RAM GB - 2 (launcher.mm: 8 GB phones and PCs), so there only one
-    // compiles at once, and one more for every 2 GB beyond the jobs' own. Not lower everywhere: capped they take
-    // longer than the whole build (zig cc on Windows at 8 jobs: one alone 441 s, the seven 811 s in a row, the build
-    // 745 s -> 832 s). At 8 jobs (as on 10 GB) on an M3 Max: peak compiler memory 7.2 / 8.4 GB -> 5.0 / 5.5 / 6.3 GB,
-    // 300 / 305 s -> 340 s; at 4 jobs 4.9 -> 4.3 GB.
+    // 1.9-2.9 GB each; every other file 1 GB or less, 0.1 GB on average (clang on a Mac, 2026-12-16). Slowest first
+    // starts those three together, too much where the jobs are already RAM GB - 2 (launcher.mm: 8 GB phones and PCs).
+    // So a second one starts only if it fits RAM GB - 2 counting 3 GB each and 0.5 GB for each other job (once every
+    // file is known, only as many as are left): one at a time there, several when only they are left, no limit with
+    // RAM to spare. Not one at a time everywhere: in a row they take longer than the whole build (zig cc on
+    // Windows at 8 jobs: one alone 441 s, the seven 811 s, the build 745 s -> 832 s). At 8 jobs (as on 10 GB) on an
+    // M3 Max: peak compiler memory 7.2 / 8.4 GB -> 5.0 / 5.5 / 6.3 GB, 300 / 305 s -> 340 s; at 4 jobs 4.9 -> 4.3 GB.
     PlatSysInfo si = {0};
     plat_system_info(&si);
-    int spare = si.ram ? (int)(si.ram >> 30) - 2 - jobs : 0;  // (GB; unknown RAM as if none)
-    int heavy_cap = spare > 1 ? 1 + spare / 2 : 1, nheavy = 0;
+    int budget = (si.ram ? (int)(si.ram >> 30) - 2 : jobs) * 10, nheavy = 0;  // (tenths of a GB; unknown: launcher.mm's)
     int reused = 0, compiled = 0;
     unsigned long long done_bytes = 0;
     double shown = 0;
@@ -915,10 +917,14 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         }
         if (!ok) break;
         // compiles: the slowest waiting file first (the link keeps the files' own order: units)
+        int small = nrun - nheavy;  // (the files below HEAVY_UNIT running or waiting)
+        for (int k = 0; k < units.n; k++) small += units.u[k].cost >= 0 && units.u[k].cost < HEAVY_UNIT;
         while (nrun < jobs) {
-            int pick = -1;
+            int pick = -1, beside = jobs - 1 - nheavy;
+            if (gens_done && small < beside) beside = small;
+            bool fits = nheavy == 0 || beside * SMALL_TENTHS + (nheavy + 1) * HEAVY_TENTHS <= budget;
             for (int k = 0; k < units.n; k++)
-                if (units.u[k].cost >= 0 && (units.u[k].cost < HEAVY_UNIT || nheavy < heavy_cap) &&
+                if (units.u[k].cost >= 0 && (units.u[k].cost < HEAVY_UNIT || fits) &&
                     (pick < 0 || units.u[k].cost > units.u[pick].cost)) pick = k;
             if (pick < 0) break;
             PlatProc p = start_compile(&t, &units.u[pick]);

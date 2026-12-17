@@ -136,6 +136,7 @@ with tempfile.TemporaryDirectory() as temporary:
                   ('target',ct.c_int),('ios_kit',ct.c_void_p)]  # (GAMEBUILD_HOST, no kit)
     processes={}; launched=[]; next_id=0; fail_compile=False; fail_link=False
     heavy={}; most_heavy=0  # (compiles of the biggest files, main_00x, running: the most at once)
+    small={}; most_beside=0; hold_small=False  # (the other compiles; the most big ones while one runs; held open)
     @SPAWN
     def spawn(args, log, append):
         global next_id, fail_compile, fail_link
@@ -148,8 +149,9 @@ with tempfile.TemporaryDirectory() as temporary:
             fail_compile=fail_link=False
             command=[sys.executable,'-c','import sys;print("synthetic failure");sys.exit(7)']
         big=any(a.endswith(('main_000.c','main_001.c','main_002.c')) for a in command)
-        if big and '-c' in command:  # (held open half a second, so uncapped ones would overlap whatever the timing)
-            command=[sys.executable,'-c','import subprocess,sys,time;r=subprocess.call(sys.argv[1:]);time.sleep(0.5);sys.exit(r)']+command
+        hold=0.5 if big else 0.2 if hold_small else 0  # (held open, so ones allowed together overlap whatever the timing)
+        if hold and '-c' in command:
+            command=[sys.executable,'-c','import subprocess,sys,time;r=subprocess.call(sys.argv[1:]);time.sleep(%g);sys.exit(r)'%hold]+command
         stream=open(log.decode(),'ab' if append else 'wb')
         try:
             p=subprocess.Popen(command,stdout=stream,stderr=subprocess.STDOUT,
@@ -157,18 +159,19 @@ with tempfile.TemporaryDirectory() as temporary:
                 start_new_session=os.name!='nt')
         finally: stream.close()
         next_id+=1; processes[next_id]=p
-        global most_heavy
-        if big:
-            heavy[next_id]=True; most_heavy=max(most_heavy,len(heavy))
+        global most_heavy,most_beside
+        if big: heavy[next_id]=True; most_heavy=max(most_heavy,len(heavy))
+        elif '-c' in command: small[next_id]=True
+        if small: most_beside=max(most_beside,len(heavy))
         return next_id
     @WAIT
     def wait(pid,block):
         p=processes[pid]; result=p.wait() if block else p.poll()
         if result is None:return -1
-        del processes[pid];heavy.pop(pid,None);return result
+        del processes[pid];heavy.pop(pid,None);small.pop(pid,None);return result
     @KILL
     def kill(pid):
-        p=processes.pop(pid);heavy.pop(pid,None)
+        p=processes.pop(pid);heavy.pop(pid,None);small.pop(pid,None)
         if p.poll() is None:
             if os.name=='nt': subprocess.run(['taskkill','/PID',str(p.pid),'/T','/F'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             else: os.killpg(p.pid,signal.SIGKILL)
@@ -237,11 +240,14 @@ with tempfile.TemporaryDirectory() as temporary:
         assert run(),why.value
         assert len(compiles())==9 and most_heavy==1,most_heavy
         library.test_set_ram.argtypes=[ct.c_uint64]
-        for jobs,gb,most in ((10,14,2),(10,64,3)):  # (one more for every 2 GB beyond the jobs' own; then no cap)
-            options.jobs=jobs;most_heavy=0;library.test_set_ram(gb<<30)
+        # (RAM GB - 2 counting 3 GB for each big file and 0.5 GB for each other job)
+        for jobs,gb,most,beside,hold in ((4,7,1,1,False),  # known and short: one
+                                         (4,8,2,1,True),   # one beside the other files, two once only they are left
+                                         (10,64,3,3,False)):  # RAM to spare: no limit
+            options.jobs=jobs;most_heavy=most_beside=0;hold_small=hold;library.test_set_ram(gb<<30)
             (resources/'runtime/cpu.h').write_text('/* changed header, %d jobs, %d GB */\n'%(jobs,gb))
             assert run(),why.value
-            assert len(compiles())==9 and most_heavy==most,(jobs,gb,most_heavy)
+            assert len(compiles())==9 and (most_heavy,most_beside)==(most,beside),(jobs,gb,most_heavy,most_beside)
         print('Build scheduler: cancellation/resume, cleanup, repair, failed-build preservation, compiler relocation, invalidation and the cap on the biggest files passed')
     finally:
         for pid in list(processes): kill(pid)
