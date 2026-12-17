@@ -49,6 +49,9 @@ extern "C" void plat_sleep_until_ns(uint64_t t) { auto now=plat_now_ns(); if(t>n
 extern "C" intptr_t plat_spawn(const char *const *a,const char *l,bool append) { return start_cb(a,l,append); }
 extern "C" int plat_proc_wait(intptr_t p,bool block) { return wait_cb(p,block); }
 extern "C" void plat_proc_kill(intptr_t p) { kill_cb(p); }
+static uint64_t ram;  // (bytes; 0 unknown: runtime/gamebuild.c caps the biggest files the most)
+extern "C" void test_set_ram(uint64_t b) { ram = b; }
+extern "C" void plat_system_info(PlatSysInfo *si) { *si = PlatSysInfo{}; si->ram = ram; }
 #include "gen/lasgen.h"
 #include <cstring>
 // The game code generator (runtime/gen/, in-process): a fixture writing three tiny files and a table per module
@@ -228,15 +231,17 @@ with tempfile.TemporaryDirectory() as temporary:
         (resources/'runtime/cpu.h').write_text('/* changed header */\n')
         assert run(),why.value
         assert len(generators())==2 and len(compiles())==9
-        # the biggest files one at a time below 6 jobs (all three would start together slowest first)
+        # the biggest files one at a time where RAM is short or unknown (all three would start together slowest first)
         options.jobs=4;most_heavy=0
         (resources/'runtime/cpu.h').write_text('/* changed header again */\n')
         assert run(),why.value
         assert len(compiles())==9 and most_heavy==1,most_heavy
-        options.jobs=10;most_heavy=0  # ((10 - 2) / 4: two at once)
-        (resources/'runtime/cpu.h').write_text('/* changed header a third time */\n')
-        assert run(),why.value
-        assert len(compiles())==9 and most_heavy==2,most_heavy
+        library.test_set_ram.argtypes=[ct.c_uint64]
+        for jobs,gb,most in ((10,14,2),(10,64,3)):  # (one more for every 2 GB beyond the jobs' own; then no cap)
+            options.jobs=jobs;most_heavy=0;library.test_set_ram(gb<<30)
+            (resources/'runtime/cpu.h').write_text('/* changed header, %d jobs, %d GB */\n'%(jobs,gb))
+            assert run(),why.value
+            assert len(compiles())==9 and most_heavy==most,(jobs,gb,most_heavy)
         print('Build scheduler: cancellation/resume, cleanup, repair, failed-build preservation, compiler relocation, invalidation and the cap on the biggest files passed')
     finally:
         for pid in list(processes): kill(pid)
