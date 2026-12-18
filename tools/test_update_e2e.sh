@@ -4,7 +4,8 @@
 # fake AppImage (a shell script), and tools/test_update_e2e.cpp standing in for the app. Covers: an update and its
 # restart, the first start and the start screen keeping it, a new version that never gets there (rolled back), and
 # the failures that must leave the app as it was: bad signature, truncated or damaged download, a manifest for
-# another platform or an older nightly, no manifest, a folder that can't be written. A release (v0.1.0 -> v0.2.0) too.
+# another platform or an older nightly, no manifest, a folder that can't be written, a program that isn't the
+# AppImage's own. A release (v0.1.0 -> v0.2.0) too.
 # Usage: tools/test_update_e2e.sh   (from anywhere; prints "all passed" and exits 0)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -48,6 +49,8 @@ for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/nightly/update-$PLAT.txt
 
 fresh() { rm -rf "$T/app1"; mkdir -p "$T/app1"; appimage v1 > "$T/app1/ReTri.AppImage"; chmod 755 "$T/app1/ReTri.AppImage"; rm -f "$T/started"; }
 export APPIMAGE=$T/app1/ReTri.AppImage
+mkdir -p "$T/mnt/usr/bin" && touch "$T/mnt/usr/bin/eowrecomp"  # (the mounted AppImage and the program in it)
+export APPDIR=$T/mnt TEST_EXE=$T/mnt/usr/bin/eowrecomp
 is_v1() { grep -q 'echo v1' "$APPIMAGE"; }
 is_v2() { grep -q 'echo v2' "$APPIMAGE"; }
 app() { TEST_VERSION=${V:-nightly-202611151000-0000000} "$T/app" "$@" > "$T/out" 2>&1; }
@@ -79,6 +82,18 @@ check "a release installs" 'V=v0.1.0 app start v0.2.0 $PLAT 0 && grep -q "^done"
 check "the release's start screen keeps it" 'V=v0.2.0 app boot && V=v0.2.0 app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
 rm -rf "$T/srv/v0.2.0"
 
+# a second copy started while the first is between its first start and the start screen leaves the update alone
+held() {  # <command...>: runs it while another "copy" holds the app folder's update lock
+    python3 -c 'import fcntl,subprocess,sys; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); sys.exit(subprocess.call(sys.argv[2:]))' \
+        "$T/app1/.eowrecomp-update.lock" "$@"
+}
+fresh
+app start nightly $PLAT 202611151000
+V=$NEW app boot
+check "a second copy: no rollback under the first" 'V=$NEW held "$T/app" boot > "$T/out" 2>&1; grep -q "another copy" "$T/out" && is_v2 && [ -e "$T/app1/.eowrecomp-update" ]'
+check "a second copy: no commit either" 'V=$NEW held "$T/app" commit > /dev/null 2>&1; [ -e "$T/app1/.eowrecomp-update" ]'
+check "the first copy still commits" 'V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+
 # failures: nothing changes, nothing left behind
 fails_clean() { ! app "$@" && grep -q "^failed" "$T/out" && is_v1 && [ ! -e "$T/app1/.eowrecomp-update" ]; }
 fresh
@@ -109,6 +124,13 @@ if [ "$(id -u)" != 0 ]; then
     check "read-only folder: refused, unchanged" '! app start nightly $PLAT 202611151000 && is_v1'
     chmod 755 "$T/app1"
 fi
+mkdir -p "$T/elsewhere" && touch "$T/elsewhere/eowrecomp"
+TEST_EXE=$T/elsewhere/eowrecomp check "another program with the AppImage's env (its process tree): Update off" \
+    '! app available && grep -q "not run from this AppImage" "$T/out"'
+TEST_EXE=$T/elsewhere/eowrecomp check "another program: its boot leaves the AppImage alone" \
+    'fresh; mkdir -p "$T/app1/.eowrecomp-update"; app boot; is_v1 && [ -d "$T/app1/.eowrecomp-update" ]'
+rm -rf "$T/app1/.eowrecomp-update"
+check "no APPDIR: Update off" '(unset APPDIR; ! app available) && grep -q "not run from this AppImage" "$T/out"'
 unset APPIMAGE
 check "not an AppImage: Update off" '! app available && grep -q "AppImage" "$T/out"'
 

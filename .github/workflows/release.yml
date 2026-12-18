@@ -14,6 +14,10 @@
 # The platforms a release ships (RELEASE below; Beta 1: macOS, Windows x64, Linux x64). Linux arm64, Android, iOS and
 # Windows on ARM stay on the nightly page for now; to ship one with releases, add it to RELEASE (linux-arm64, android,
 # ios, windows-arm64: their jobs are here and run whenever it is named).
+# macOS finds releases through GitHub's "latest" release (Sparkle's feed: releases/latest/download/appcast-macOS.xml,
+# tools/bundle_macos.sh), Windows and Linux through the highest tag (tag_rank). So the newest version must be the one
+# marked latest: when publishing a fix for an older line (a 0.2.x after 0.3.0), untick "Set as latest release", or
+# Macs on the newer line are told they are up to date with the older one.
 name: Release
 on:
   push:
