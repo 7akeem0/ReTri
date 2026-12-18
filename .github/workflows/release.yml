@@ -137,7 +137,7 @@ jobs:
         run: |
           tools/check_no_game_files.sh build/dist/*-macOS.dmg
           ls -la build/dist
-      # Sparkle's feed for the macOS app (tools/sparkle_appcast.sh; none without the key). The notes go in once the
+      # Sparkle's feed for the macOS app (tools/sparkle_appcast.sh; without the key a release stops here). The notes go in once the
       # release is published (appcast_notes.yml).
       - name: Sparkle feed
         env:
@@ -206,7 +206,7 @@ jobs:
         run: |
           tools/check_no_game_files.sh build/dist/*-windows-x64.zip
           ls -la build/dist
-      # the self-updater's signed manifest (tools/update_manifest.sh; none without the key: Download only)
+      # the self-updater's signed manifest (tools/update_manifest.sh; without the key a release stops here)
       - name: Update manifest
         env: { UPDATE_SIGNING_KEY: '${{ secrets.UPDATE_SIGNING_KEY }}', VERSION: '${{ needs.check.outputs.version }}' }
         run: tools/update_manifest.sh "$VERSION" windows-x64 build/dist/*-windows-x64.zip build/dist/ReTri

@@ -109,6 +109,14 @@ check "a second copy: no rollback under the first" 'V=$NEW held "$T/app" boot > 
 check "a second copy: no commit either" 'V=$NEW held "$T/app" commit > /dev/null 2>&1; [ -e "$T/app1/.eowrecomp-update" ]'
 check "a second copy while the first is before its start screen: Update off, says it's finishing" '! V=$NEW held "$T/app" available > "$T/out" 2>&1; grep -q "^available 0 another copy of the game is finishing an update" "$T/out" && [ -e "$T/app1/.eowrecomp-update" ]'
 check "the first copy still commits" 'V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+# a copy of the old version, started before the update, reaches its start screen after the new one's first start:
+# it doesn't keep the new version for it
+fresh
+app start nightly $PLAT 202611151000
+check "just installed (restarting into it): Update off, says it's finishing" '! app available; grep -q "^available 0 another copy of the game is finishing an update" "$T/out"'
+V=$NEW app boot
+check "an old-version copy's start screen: no commit" 'app commit; [ -e "$T/app1/.eowrecomp-update" ] && grep -q "^state started" "$T/app1/.eowrecomp-update/state"'
+check "the new version's start screen still keeps it" 'V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
 # the updating copy holds the lock itself through the swap (until it restarts, or lets go to restart another way)
 fresh
 cat > "$T/probe" <<EOP
