@@ -2209,6 +2209,7 @@ static void df_restart(void) {
 #if PLAT_IOS
     g_df = DF_RESTART;  // (no exec on iOS: the app ends on OK, the player opens it again)
 #else
+    update_release_lock();  // (Windows: this process waits for the new one, which must find the update lock free)
     rt_paths_restart();
     snprintf(g_df_err, sizeof g_df_err, "%s", LN("Couldn't restart ReTri. Start it again to use the new folder."));
     g_df = DF_FAILED;
