@@ -82,6 +82,15 @@ check "a release installs" 'V=v0.1.0 app start v0.2.0 $PLAT 0 && grep -q "^done"
 check "the release's start screen keeps it" 'V=v0.2.0 app boot && V=v0.2.0 app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
 rm -rf "$T/srv/v0.2.0"
 
+# the start's undo can't finish (something in the way): the work folder stays, Update stays off that session
+fresh
+app start nightly $PLAT 202611151000
+V=$NEW app boot
+: > "$T/app1/.eowrecomp-update/trash"  # (a file where the restore needs its trash/ folder)
+check "undo blocked at start: work kept, Update off" 'V=$NEW app boot; grep -q "couldn.t be undone yet" "$T/out" && grep -q "^available 0 an update didn.t finish" "$T/out" && [ -e "$T/app1/.eowrecomp-update/state" ]'
+rm -f "$T/app1/.eowrecomp-update/trash"
+check "the next start undoes it" 'V=$NEW app boot; grep -q "previous version is back" "$T/out" && is_v1 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+
 # a second copy started while the first is between its first start and the start screen leaves the update alone
 held() {  # <command...>: runs it while another "copy" holds the app folder's update lock
     python3 -c 'import fcntl,subprocess,sys; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); sys.exit(subprocess.call(sys.argv[2:]))' \
