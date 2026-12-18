@@ -995,6 +995,7 @@ static void ring_split(void) {
     if (!ring_split_due) return;
     uint64_t was = vk_pending_seq();
     renderer_submit();
+    if (vk_pending_seq() == was) return;  // (nothing recorded yet: no submission; the next one clears the flag)
     gwc_carry(was);
     static int nlog;
     if (nlog++ < 5) LOG("[vk] transient ring: submission %llu holds %d chunks: submitted early\n", (unsigned long long)was,
@@ -8641,6 +8642,7 @@ static void copy_texture(const TexRefRec *src, const TexRefRec *dst, uint64_t fl
     NvnTexture *st_ = (NvnTexture *)(uintptr_t)src->tex, *dt = (NvnTexture *)(uintptr_t)dst->tex;
     if (!st_ || !dt) return;
     vk_end_pass();
+    ring_split();  // (the source may upload through the ring: a list of copies alone can fill it)
     if (dl_on == 2) renderer_flush();  // (LARECOMP_VK_DEVLOST_TRACE=2: each copy its own submission, waited on)
     gp_mark(vk_cmd(), "copy texture %ux%u -> %ux%u", st_->width, st_->height, dt->width, dt->height);
     dl_note("copy texture %ux%u f%#x -> %ux%u f%#x (%p -> %p)", st_->width, st_->height, st_->format, dt->width, dt->height,
