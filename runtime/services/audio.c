@@ -719,11 +719,10 @@ static void *renderer_tick(void *arg) {
         // in play at 5120x1440, game and GPU idle. So the frames keep their own clock (one per N samples), the queue
         // a guard: a period under the target renders at once until the target is queued again (catching up), a period
         // over it waits for the device.
-        // On a Windows PC (WASAPI, 480-sample pulls) the queue was a frame short of a pull about 35 times a second, 240
-        // samples of silence each: what this thread does if it wakes ~15 ms late (nanosleep there wakes on the
-        // scheduler's tick), as one frame of catch-up per wake never refilled the queue. So the waits are
-        // plat_sleep_until_ns (Windows: a high-resolution timer), the thread runs at high priority, and a catch-up
-        // renders until the target is queued.
+        // On a Windows PC (WASAPI, 480-sample pulls) the queue was a frame short of a pull 35 times a second, 240 samples
+        // of silence each: this thread woke up to 10 ms late (nanosleep), and one frame of catch-up per wake never
+        // refilled the queue (166 frames a second instead of 200). So the waits are plat_sleep_until_ns (Windows: a
+        // high-resolution timer), the thread runs at high priority, and a catch-up renders until the target is queued.
         uint64_t t = plat_now_ns();
         if (r->stream) {
             int q = SDL_GetAudioStreamQueued(r->stream);
