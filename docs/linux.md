@@ -27,6 +27,17 @@ To keep everything next to the AppImage instead, make the AppImage's portable fo
 That creates `ReTri-<version>-linux-x64.AppImage.home` next to it (making that folder by hand works too), and
 the data goes in its `.local/share/retri`.
 
+### App menu entry
+The first start screen offers to add ReTri to the desktop's app menu (asked once; Settings > Prelaunch > App menu
+adds or removes it later). It writes two files and nothing else: `$XDG_DATA_HOME/applications/eowrecomp.desktop`
+(the AppImage's own entry, running the AppImage by its full path) and
+`$XDG_DATA_HOME/icons/hicolor/scalable/apps/eowrecomp.svg` (`~/.local/share/...` by default). Each start from the
+AppImage points the entry at wherever the AppImage is now, so moving or renaming it keeps the menu working after the
+next start (until then the menu hides the entry, as it can't find the AppImage). Started with
+`APPIMAGE_EXTRACT_AND_RUN=1`, the entry sets that too. Not offered in portable mode, from the tarball, or when another
+tool (Gear Lever, AppImageLauncher, ...) already has an entry that runs this AppImage. An entry without the
+`X-ReTri-AppImage=1` line is never changed or removed (runtime/desktop_entry.h).
+
 ## The tarball (no FUSE)
 
 `ReTri-<version>-linux-<x64|arm64>.tar.gz` holds the same files as the AppImage in one `ReTri` folder. Use it

@@ -89,6 +89,7 @@ typedef struct {
     bool driver_note_seen;  // Android: the start screen's one-time "use a Turnip package" note (Qualcomm's own driver)
     bool onedrive_kept;  // the start screen's OneDrive warning (Windows) was answered with Keep here
     int crash_reports;   // send crash reports (runtime/crashreport.h): -1 not asked yet, 0 no, 1 yes
+    bool desktop_asked;  // Linux AppImage: the start screen's one-time "add ReTri to your app menu?" was answered
     // cheats (runtime/ui/cheats.mm), applied every frame while a save is loaded
     bool cheat_hearts;   // health kept full
     bool cheat_ammo;     // bombs / arrows / magic powder kept full (for the bags Link owns)
