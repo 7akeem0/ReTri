@@ -125,6 +125,32 @@ exec python3 -c 'import fcntl,sys; fcntl.flock(open(sys.argv[1],"a"),fcntl.LOCK_
 EOP
 chmod 755 "$T/probe"
 check "the updating copy holds the lock; update_release_lock frees it" 'TEST_LOCK_PROBE="$T/probe" app start nightly $PLAT 202611151000 && grep -q "lock after the update: held" "$T/out" && grep -q "lock after update_release_lock: free" "$T/out"'
+# an old-version copy whose start screen doesn't keep the update lets go of the lock: the new version can still keep
+# it, and nothing is put back later
+fresh
+app start nightly $PLAT 202611151000
+V=$NEW app boot
+check "an old-version start screen that doesn't keep it lets go of the lock" 'TEST_LOCK_PROBE="$T/probe" app commit && grep -q "lock after the start screen: free" "$T/out" && grep -q "^state started" "$T/app1/.eowrecomp-update/state"'
+check "the new version's start screen still keeps it after that" 'V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+fresh
+app start nightly $PLAT 202611151000
+check "an old-version start screen before the new version's first start lets go of the lock" 'TEST_LOCK_PROBE="$T/probe" app commit && grep -q "lock after the start screen: free" "$T/out" && grep -q "^state installed" "$T/app1/.eowrecomp-update/state"'
+check "a start screen that keeps it holds on to the lock" 'V=$NEW app boot && V=$NEW TEST_LOCK_PROBE="$T/probe" app commit && grep -q "lock after the start screen: held" "$T/out" && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+# the new version started while another copy held the lock (its first start left the journal alone): its start screen
+# keeps it all the same
+fresh
+app start nightly $PLAT 202611151000
+check "new version started under another copy's lock: its start screen keeps it" 'V=$NEW held "$T/app" boot > /dev/null 2>&1 && grep -q "^state installed" "$T/app1/.eowrecomp-update/state" && V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+# the lock held elsewhere at the first start screen: the next one (the game booting) tries again
+fresh
+app start nightly $PLAT 202611151000
+V=$NEW app boot
+python3 -c 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f,fcntl.LOCK_EX); open(sys.argv[2],"w").close(); time.sleep(1)' "$T/app1/.eowrecomp-update.lock" "$T/holding" &
+HOLDER=$!
+for _ in $(seq 50); do [ -e "$T/holding" ] && break; sleep 0.05; done
+check "lock held at the first start screen: kept at the next one" 'V=$NEW TEST_BETWEEN="[ -e \"$T/app1/.eowrecomp-update\" ] && sleep 1.5" app commit && grep -q "committed again" "$T/out" && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+wait "$HOLDER"
+rm -f "$T/holding"
 # an update started while another copy has the lock (it may be mid-swap) leaves its work folder alone
 fresh
 mkdir -p "$T/app1/.eowrecomp-update" && echo theirs > "$T/app1/.eowrecomp-update/state"

@@ -212,22 +212,36 @@ void update_boot(void) {
     }
 }
 
+static bool update_thread_used(void);
 void update_reached_start_screen(void) {
-    static bool once;
-    if (once) return;
-    once = true;
+    // (done once it's decided; a copy that found the lock held by another tries again at its next start screen: the
+    //  game booting after the start screen, or a "Title screen" reboot)
+    static bool done;
+    if (done) return;
     std::string dir, name;
-    if (!app_location(&dir, &name, NULL)) return;
+    if (!app_location(&dir, &name, NULL)) { done = true; return; }
     UpdPaths p{dir};
-    if (g_undo_pending) return;  // (the undo update_boot couldn't finish: the work folder stays for the next start)
+    // (the undo update_boot couldn't finish: the work folder stays for the next start)
+    if (g_undo_pending || !upd_exists(p.work())) { done = true; return; }
+    if (update_thread_used()) { done = true; return; }  // (this copy's own update: the lock is its own, till it restarts)
     // (ours already from update_boot, or taken now: a copy that held it at this one's start may have ended since,
     //  before its start screen, and this copy keeps the update for it)
-    if (!upd_exists(p.work()) || another_copy_has_it(dir)) return;
-    // Only the version the update installed keeps it: a copy of the old version that was started before the update
-    // and reaches its start screen now must not commit a new version that never got there
+    if (another_copy_has_it(dir)) return;
+    done = true;
     UpdJournal j;
-    if (upd_read_journal(p, &j) && j.state == "started" && j.version != larecomp_version()) return;
-    upd_commit(p);
+    bool have = upd_read_journal(p, &j);
+    // Only the version the update installed keeps it: a copy of the old version that was started before the update
+    // and reaches its start screen now must not commit a new version that never got there. "installed" for this
+    // version: it started while another copy held the lock (update_boot left the journal alone) and got here
+    bool ours = !have || j.version == larecomp_version();
+    if (ours || (j.state != "started" && j.state != "installed")) {
+        if (ours && have && j.state == "installed") upd_set_state(p, "started");
+        upd_commit(p);
+    }
+    // Not kept (another version's, swapping, or the journal couldn't be marked): the lock goes. Held, the version
+    // that keeps it would find "another copy" at its start and its start screen, and the next start after this copy
+    // ends would put back a version that ran fine
+    if (upd_exists(p.work())) instance_release();
 }
 
 int update_available(const char **why) {
@@ -262,6 +276,12 @@ static std::atomic<bool> g_cancel{false};
 static PlatProc g_curl;
 static std::string g_dir, g_name;
 
+static bool update_thread_used(void) {  // (an update started in this process, whatever came of it)
+    pthread_mutex_lock(&g_lock);
+    bool used = g_state != UPDATE_IDLE;
+    pthread_mutex_unlock(&g_lock);
+    return used;
+}
 static void set_status(int st, const std::string &msg) {
     pthread_mutex_lock(&g_lock);
     g_state = st, g_msg = msg;
