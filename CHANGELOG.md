@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   hung the GPU less often. The first launch rebuilds some shaders once.
 - macOS and Linux: Audio > Output 5.1 now plays in 5.1. The menu sounds opened the audio device in stereo first,
   so the game's 5.1 sound was folded down to two channels.
+- Linux, Android, iPhone, iPad and Windows 10, without the Switch fonts imported: in English, French, German,
+  Italian, Spanish, Dutch and Portuguese the text is no longer about 10% wider than on the console, so long lines
+  fit their boxes again instead of running over or breaking mid-word.
 
 ## [0.2.2] - 2026-12-11
 
