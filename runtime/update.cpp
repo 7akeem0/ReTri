@@ -113,6 +113,18 @@ static bool g_instance_valid(void) { return g_instance != INVALID_HANDLE_VALUE; 
 #else
 static bool g_instance_valid(void) { return g_instance >= 0; }
 #endif
+#ifdef _WIN32
+// (unlocked before the close: Windows lets go of a closed handle's locks in its own time, and the next start may be
+//  looking for it right then)
+static void instance_unlock_close(void) {
+    OVERLAPPED ov = {};
+    ov.OffsetHigh = 0x40000000;
+    UnlockFileEx(g_instance, 0, 1, 0, &ov);
+    CloseHandle(g_instance), g_instance = INVALID_HANDLE_VALUE;
+}
+#endif
+// Set when this process's own update took the lock (update_thread): the start screen leaves it alone then
+static std::atomic<bool> g_update_took_lock{false};
 static bool another_copy_has_it_locked(const std::string &dir);
 static bool another_copy_has_it(const std::string &dir) {
     pthread_mutex_lock(&g_instance_lock);
@@ -158,7 +170,7 @@ static bool lock_held_elsewhere(const std::string &dir) {
     else if (!mine) {
         held = another_copy_has_it_locked(dir);
 #ifdef _WIN32
-        if (g_instance != INVALID_HANDLE_VALUE) CloseHandle(g_instance), g_instance = INVALID_HANDLE_VALUE;
+        if (g_instance != INVALID_HANDLE_VALUE) instance_unlock_close();
 #else
         if (g_instance >= 0) close(g_instance), g_instance = -1;
 #endif
@@ -170,7 +182,7 @@ static bool lock_held_elsewhere(const std::string &dir) {
 static void instance_release(void) {
     pthread_mutex_lock(&g_instance_lock);
 #ifdef _WIN32
-    if (g_instance != INVALID_HANDLE_VALUE) CloseHandle(g_instance), g_instance = INVALID_HANDLE_VALUE;
+    if (g_instance != INVALID_HANDLE_VALUE) instance_unlock_close();
 #else
     if (g_instance >= 0) close(g_instance), g_instance = -1;
 #endif
@@ -212,7 +224,6 @@ void update_boot(void) {
     }
 }
 
-static bool update_thread_used(void);
 void update_reached_start_screen(void) {
     // (done once it's decided; a copy that found the lock held by another tries again at its next start screen: the
     //  game booting after the start screen, or a "Title screen" reboot)
@@ -223,7 +234,7 @@ void update_reached_start_screen(void) {
     UpdPaths p{dir};
     // (the undo update_boot couldn't finish: the work folder stays for the next start)
     if (g_undo_pending || !upd_exists(p.work())) { done = true; return; }
-    if (update_thread_used()) { done = true; return; }  // (this copy's own update: the lock is its own, till it restarts)
+    if (g_update_took_lock) { done = true; return; }  // (this copy's own update: the lock is its own, till it restarts)
     // (ours already from update_boot, or taken now: a copy that held it at this one's start may have ended since,
     //  before its start screen, and this copy keeps the update for it)
     if (another_copy_has_it(dir)) return;
@@ -276,12 +287,6 @@ static std::atomic<bool> g_cancel{false};
 static PlatProc g_curl;
 static std::string g_dir, g_name;
 
-static bool update_thread_used(void) {  // (an update started in this process, whatever came of it)
-    pthread_mutex_lock(&g_lock);
-    bool used = g_state != UPDATE_IDLE;
-    pthread_mutex_unlock(&g_lock);
-    return used;
-}
 static void set_status(int st, const std::string &msg) {
     pthread_mutex_lock(&g_lock);
     g_state = st, g_msg = msg;
@@ -338,6 +343,7 @@ static void *update_thread(void *arg) {
         set_status(UPDATE_FAILED, "Another copy of the game is running from this folder. Close it, then try again.");
         return NULL;
     }
+    g_update_took_lock = true;
     upd_remove_tree(p.work());  // (an earlier attempt's leftovers)
     if (upd_mkdir(p.work().c_str()) != 0) return fail("Can't write in the app's folder.");
     const char *base = getenv("LARECOMP_UPDATE_URL");

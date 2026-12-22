@@ -2,7 +2,8 @@
 // tools/test_update_e2e.sh against a local web server: fetch the manifest, check it, download, check, swap, restart,
 // first start, keep or roll back. This file stands in for the platform layer (curl as a child process, the exe path).
 // Usage: test-update-e2e start <tag> <platform> <min nightly stamp> [restart]  |  boot [commit]  |  commit  |  available
-//   (commit: TEST_LOCK_PROBE says whether the lock is still held after it; TEST_BETWEEN runs, then a second start screen)
+//   (start: TEST_START_SCREEN reaches the start screen again after the update, before TEST_LOCK_PROBE;
+//    commit: TEST_LOCK_PROBE says whether the lock is still held after it; TEST_BETWEEN runs, then a second start screen)
 //   (TEST_VERSION: the version this "build" is; APPIMAGE: the file it updates; APPDIR + TEST_EXE: where it runs)
 #include <signal.h>
 #include <spawn.h>
@@ -73,6 +74,7 @@ int main(int argc, char **argv) {
         while ((st = update_status(&frac, msg, sizeof msg)) == UPDATE_RUNNING) usleep(20000);
         printf("%s: %s\n", st == UPDATE_DONE ? "done" : "failed", msg);
         fflush(stdout);
+        if (getenv("TEST_START_SCREEN")) update_reached_start_screen();  // (its own update: leaves its lock alone)
         if (const char *probe = getenv("TEST_LOCK_PROBE")) {  // (exits 1 while someone holds the lock, 0 when it's free)
             printf("lock after the update: %s\n", system(probe) ? "held" : "free");
             update_release_lock();

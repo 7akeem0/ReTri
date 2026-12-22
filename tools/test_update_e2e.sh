@@ -131,7 +131,7 @@ fresh
 app start nightly $PLAT 202611151000
 V=$NEW app boot
 check "an old-version start screen that doesn't keep it lets go of the lock" 'TEST_LOCK_PROBE="$T/probe" app commit && grep -q "lock after the start screen: free" "$T/out" && grep -q "^state started" "$T/app1/.eowrecomp-update/state"'
-check "the new version's start screen still keeps it after that" 'V=$NEW app commit && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
+check "the new version keeps it while that old copy still runs" 'rm -f "$T/out2"; TEST_BETWEEN="env -u TEST_BETWEEN -u TEST_LOCK_PROBE TEST_VERSION=$NEW \"$T/app\" commit > \"$T/out2\" 2>&1" app commit && grep -q "committed again" "$T/out" && grep -q "^committed" "$T/out2" && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
 fresh
 app start nightly $PLAT 202611151000
 check "an old-version start screen before the new version's first start lets go of the lock" 'TEST_LOCK_PROBE="$T/probe" app commit && grep -q "lock after the start screen: free" "$T/out" && grep -q "^state installed" "$T/app1/.eowrecomp-update/state"'
@@ -151,6 +151,9 @@ for _ in $(seq 50); do [ -e "$T/holding" ] && break; sleep 0.05; done
 check "lock held at the first start screen: kept at the next one" 'V=$NEW TEST_BETWEEN="[ -e \"$T/app1/.eowrecomp-update\" ] && sleep 1.5" app commit && grep -q "committed again" "$T/out" && is_v2 && [ ! -e "$T/app1/.eowrecomp-update" ]'
 wait "$HOLDER"
 rm -f "$T/holding"
+# this copy's own update: a start screen after it (a "Title screen" reboot) leaves the update thread's lock alone
+fresh
+check "own update: a later start screen keeps the update thread's lock" 'TEST_START_SCREEN=1 TEST_LOCK_PROBE="$T/probe" app start nightly $PLAT 202611151000 && grep -q "lock after the update: held" "$T/out" && grep -q "^state installed" "$T/app1/.eowrecomp-update/state"'
 # an update started while another copy has the lock (it may be mid-swap) leaves its work folder alone
 fresh
 mkdir -p "$T/app1/.eowrecomp-update" && echo theirs > "$T/app1/.eowrecomp-update/state"
