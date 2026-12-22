@@ -88,6 +88,7 @@ eowrecomp --play --data-dir ~/Games/ReTri --no-update-check --set resolution=2x
 | `LARECOMP_DATA_ROOT` | folder | Use this folder as the data folder (game files copy, settings, saves, caches). Same as `--data-dir`. |
 | `LARECOMP_NO_AUDIO` | 1 / 0 | No audio output at all (game and menu sounds). `0` keeps sound. |
 | `LARECOMP_NO_MOVIE_AUDIO` | 1 | Play movies without their audio track. |
+| `LARECOMP_AUDIO_DEVICE_CH` | channel count | Open the audio device at this many channels first, as a device that has only that many would run (for testing Output 5.1 on a stereo device). |
 | `LARECOMP_WINDOW` | `WxH` | Window size in points (default: the remembered size, else 1280x720). Also stops fullscreen. |
 | `LARECOMP_WINDOW_POS` | `x,y` | Mac: window position. |
 | `LARECOMP_HIDDEN` | 1 | Never show the window: renders off screen without taking focus. The game also keeps running when unfocused. |
