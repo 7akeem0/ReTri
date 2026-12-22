@@ -26,7 +26,7 @@ int texpatch_ui_rgba_list(const char *const *names, int n, uint8_t **out, int *w
 void texpatch_note_draw(int id);
 // EoW: the name of the echo or item icon on the HUD's Y slot (IconCopyActor.arc / IconItem.arc), NULL until seen
 const char *texpatch_eow_y_icon(void);
-const char *texpatch_eow_slot_icon(int slot);  // (0 Y, 1 X)
+const char *texpatch_eow_slot_icon(int slot);  // (0 Y, 1 X, 2 A: Swordfighter Form's)
 // texpatch_note_draw, with the draw's vertex uniforms (where a layout pane is drawn)
 void texpatch_note_draw_at(int id, const float *ui, uint64_t size);
 // What the game shows: 1 the title screen, 2 the file select (drawn in the last few frames), else 0
