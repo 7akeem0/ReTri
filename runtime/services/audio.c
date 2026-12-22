@@ -696,8 +696,9 @@ static void *renderer_tick(void *arg) {
     float out[6 * 4096];
     uint32_t N = r->sample_count > 4096 ? 4096 : r->sample_count;
     uint64_t next = 0;
-    struct timespec now;
+    bool filling = false;
     int period = 0, target = queue_target(r, N, &period);
+    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_HIGH);  // (the game's audio clock: SDL's device thread runs higher)
     unsigned checks = 0;
     while (!r->quit) {
         // Audio > Output changed: reopen the stream with the new channel count (what is queued is dropped)
@@ -716,10 +717,15 @@ static void *renderer_tick(void *arg) {
         // frames in a row every 21 ms) and the game updated every 21 ms: a memory pool detach (EoW polls its state every
         // 5 ms on the game's thread, waiting for the next update) took 20-40 ms - a 30-47 ms frame every few seconds
         // in play at 5120x1440, game and GPU idle. So the frames keep their own clock (one per N samples), the queue
-        // a guard: a period under the target renders at once (catching up), a period over it waits for the device.
+        // a guard: a period under the target renders at once until the target is queued again (catching up), a period
+        // over it waits for the device.
+        // On a Windows PC (WASAPI, 480-sample pulls) the queue was a frame short of a pull about 35 times a second, 240
+        // samples of silence each: what this thread does if it wakes ~15 ms late (nanosleep there wakes on the
+        // scheduler's tick), as one frame of catch-up per wake never refilled the queue. So the waits are
+        // plat_sleep_until_ns (Windows: a high-resolution timer), the thread runs at high priority, and a catch-up
+        // renders until the target is queued.
+        uint64_t t = plat_now_ns();
         if (r->stream) {
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            uint64_t t = now.tv_sec * 1000000000ull + now.tv_nsec;
             int q = SDL_GetAudioStreamQueued(r->stream);
             if (qlog) {
                 if (qst != r->stream) qst = r->stream, SDL_SetAudioStreamGetCallback(qst, q_get_cb, NULL);
@@ -738,23 +744,19 @@ static void *renderer_tick(void *arg) {
                 }
                 qn++;
             }
-            if (!next || q < target - period) next = t;  // (behind: now)
-            else if (next > t) {
-                struct timespec ts = {0, (long)(next - t)};
-                nanosleep(&ts, NULL);
-            }
+            if (q < target - period) filling = true;
+            else if (q >= target) filling = false;
+            if (!next || filling) next = t;  // (behind: now, until the target is queued)
+            else if (next > t) plat_sleep_until_ns(next);
             while (SDL_GetAudioStreamQueued(r->stream) >= target + period && !r->quit) {  // (ahead of the device's clock)
-                struct timespec ts = {0, 1000000};
-                nanosleep(&ts, NULL);
+                plat_sleep_until_ns(plat_now_ns() + 1000000);
                 if (next) qahead++;
                 next = 0;
             }
             if (next) next += (uint64_t)N * 1000000000ull / r->sample_rate;
         } else {
-            clock_gettime(CLOCK_MONOTONIC, &now);
-            uint64_t t = now.tv_sec * 1000000000ull + now.tv_nsec;
             if (!next) next = t;
-            if (next > t) { struct timespec ts = {0, (long)(next - t)}; nanosleep(&ts, NULL); }
+            if (next > t) plat_sleep_until_ns(next);
             next += (uint64_t)N * 1000000000ull / r->sample_rate;
         }
         pthread_mutex_lock(&r->lock);
