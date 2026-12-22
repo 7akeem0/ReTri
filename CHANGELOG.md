@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Windows: no more short dropouts in the game's sound. Tiny gaps of silence, about 35 a second, made it sound
+  rough on some PCs.
 - Audio Output set to 5.1 no longer makes the game much quieter on stereo speakers and headphones: a device with
   fewer than six channels now gets the same mix as Stereo.
 - Windows, Linux and Android: the game no longer stops with "out of memory" on devices with 8 GB of RAM when a
