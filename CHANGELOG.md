@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Audio Output set to 5.1 no longer makes the game much quieter on stereo speakers and headphones: a device with
+  fewer than six channels now gets the same mix as Stereo.
 - Windows, Linux and Android: the game no longer stops with "out of memory" on devices with 8 GB of RAM when a
   place with many new textures loads, such as at some statues (#274).
 - Dark bands no longer cross the picture in some lit rooms when the game draws at a low resolution, such as in a
