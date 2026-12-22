@@ -677,8 +677,22 @@ static int queue_target(Renderer *r, uint32_t N, int *period) {
     return target;
 }
 
+// LARECOMP_AUDIO_QLOG=1 (test): once a second, the queue the renderer saw before each frame (min/max, in samples),
+// frames rendered, catch-ups, waits ahead, the latest wake (ms), and the device's pulls that found the stream short.
+static atomic_int g_q_short, g_q_short_bytes, g_q_pulls;
+static void SDLCALL q_get_cb(void *ud, SDL_AudioStream *st, int additional, int total) {
+    (void)ud, (void)st, (void)total;
+    atomic_fetch_add(&g_q_pulls, 1);
+    if (additional > 0) atomic_fetch_add(&g_q_short, 1), atomic_fetch_add(&g_q_short_bytes, additional);
+}
+
 static void *renderer_tick(void *arg) {
     Renderer *r = arg;
+    static int qlog = -1;
+    if (qlog < 0) qlog = getenv("LARECOMP_AUDIO_QLOG") ? 1 : 0;
+    int qmin = 1 << 30, qmax = 0, qn = 0, qcatch = 0, qahead = 0;
+    uint64_t qlate = 0, qt0 = 0;
+    SDL_AudioStream *qst = NULL;
     float out[6 * 4096];
     uint32_t N = r->sample_count > 4096 ? 4096 : r->sample_count;
     uint64_t next = 0;
@@ -707,6 +721,23 @@ static void *renderer_tick(void *arg) {
             clock_gettime(CLOCK_MONOTONIC, &now);
             uint64_t t = now.tv_sec * 1000000000ull + now.tv_nsec;
             int q = SDL_GetAudioStreamQueued(r->stream);
+            if (qlog) {
+                if (qst != r->stream) qst = r->stream, SDL_SetAudioStreamGetCallback(qst, q_get_cb, NULL);
+                int qs = q / (r->out_ch * (int)sizeof(float));
+                if (qs < qmin) qmin = qs;
+                if (qs > qmax) qmax = qs;
+                if (next && t > next && t - next > qlate) qlate = t - next;
+                if (q < target - period) qcatch++;
+                if (!qt0) qt0 = t;
+                if (t - qt0 >= 1000000000ull) {
+                    LOG("[audren] q %d..%d samples (target %d, period %d), %d frames, %d catch-ups, %d ahead, late %.1f ms;"
+                        " device pulls %d, short %d (%d samples)\n", qmin, qmax, target / (r->out_ch * 4),
+                        period / (r->out_ch * 4), qn, qcatch, qahead, qlate / 1e6, atomic_exchange(&g_q_pulls, 0),
+                        atomic_exchange(&g_q_short, 0), atomic_exchange(&g_q_short_bytes, 0) / (r->out_ch * 4));
+                    qmin = 1 << 30, qmax = qn = qcatch = qahead = 0, qlate = 0, qt0 = t;
+                }
+                qn++;
+            }
             if (!next || q < target - period) next = t;  // (behind: now)
             else if (next > t) {
                 struct timespec ts = {0, (long)(next - t)};
@@ -715,6 +746,7 @@ static void *renderer_tick(void *arg) {
             while (SDL_GetAudioStreamQueued(r->stream) >= target + period && !r->quit) {  // (ahead of the device's clock)
                 struct timespec ts = {0, 1000000};
                 nanosleep(&ts, NULL);
+                if (next) qahead++;
                 next = 0;
             }
             if (next) next += (uint64_t)N * 1000000000ull / r->sample_rate;
