@@ -64,6 +64,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   themselves, the entry is gone (#259).
 - Settings > Interface: Back in the Notifications list goes back to the left column instead of closing
   Settings.
+- Sharp HUD: with Dynamic resolution at its top, SMAA works again. The upscaled image no longer picks up a thin
+  line of old picture at its right and bottom edges, and Dynamic steps no longer cause a hitch on Mac (from LAS
+  Recomp, peiikai/LASRecomp#1093 and peiikai/LASRecomp#1094).
 
 ## [0.2.2] - 2026-12-11
 
