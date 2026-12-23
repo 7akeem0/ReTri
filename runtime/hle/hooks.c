@@ -58,7 +58,9 @@ static int hook_id(uint64_t site) {
 }
 
 int rt_hook(Cpu *c, uint64_t site) {
-    if (g_other_ga) return rt_arabic(c, site);  // (Echoes of Wisdom has no other hook sites: patches.cpp)
+    // Echoes of Wisdom only has the ARABIC_ sites (gen/patches.cpp, gen.py). A hook there for anything else has to be
+    // handled before this: rt_arabic runs the game's own instruction at a site it doesn't know.
+    if (g_other_ga) return rt_arabic(c, site);
     switch (hook_id(site)) {
     case H_BUFF_MUSIC_PICKUP_SITE:
         return !g_settings.powerup_music;

@@ -722,7 +722,8 @@ def main():
                         f'  /* {a:#x}: ldp s2, s1, [x19, #0xfc] (a message pane\'s text step: Fast reads it larger) */')
             PATCHES[T['TEXT_STEP_SITE']] = _eow_text_step
             # (right-to-left text, runtime/arabic.cpp) hooks in the font code: the text reader's `mov w0, w8`, and
-            # calls, each checked to be a `bl` of the function the runtime takes it for
+            # calls, each checked to be a `bl` of the function the runtime takes it for. This game's only hooks: rt_hook
+            # (runtime/hle/hooks.c) hands every site to arabic.cpp.
             HOOKS[T['ARABIC_READ_SITE']] = (0x2a0803e0, (), 'Arabic: read')
             for site, fn in (('GLYPH_SITE', 'CHAR_PRINT'), ('PRINT_SITE', 'PRINT_IMPL'),
                              ('PRINT_LINES_SITE', 'PRINT_IMPL'), ('BEGIN_SITE', 'START_PRINT'),

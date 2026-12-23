@@ -754,7 +754,8 @@ void build_other_patches(const std::string &game, const AddressTable *t, Module 
         for (uint64_t a : eow_spot_sites)
             if (a) P[a] = eow_spot;
         // (right-to-left text, runtime/arabic.cpp) hooks in the font code: the text reader's `mov w0, w8`, and calls,
-        // each checked to be a `bl` of the function the runtime takes it for
+        // each checked to be a `bl` of the function the runtime takes it for. This game's only hooks: rt_hook
+        // (runtime/hle/hooks.c) hands every site to arabic.cpp.
         ps.hooks[T("ARABIC_READ_SITE")] = {0x2a0803e0, {}};
         auto call = [&](const char *site, const char *fn) {
             uint64_t a = T(site);
