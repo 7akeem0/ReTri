@@ -20,6 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Crash reports (macOS, Windows x64, Linux x64): release and nightly builds can send a report when the game crashes,
   only if you say yes. You're asked once on the start screen; Settings > Interface > Crash reporting changes it.
   A report leaves out your environment variables.
+- Android, iPhone and iPad: the title screen and the file list now work by touch, as in LAS Recomp. "Tap to start"
+  shows on the title, and "Tap a file to play" on the file list, where a tap on a file picks it. Both are in the
+  menu language (#302).
 
 ### Changed
 - After PLAY, a short notice at the top of the screen says how to open the menu ("Press F1 or Home to open menu").
