@@ -175,6 +175,7 @@ extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (
 #include "update_notes.h"  // tag_rank, tag_label; the update dialog's changelog
 #include "update.h"
 #include "sparkle.h"
+#include "../desktop_entry.h"
 
 static std::string g_update_tag;   // a newer release's tag (g_update_lock)
 static std::string g_update_json;  // the releases list it came from (the dialog's changelog)
@@ -955,6 +956,44 @@ static void onedrive_keep(void) {
     fprintf(stderr, "[launcher] %s warning: kept here\n", g_onedrive_name);
 }
 
+// ------------------------------------------------------------------ Linux AppImage: the app menu entry
+// runtime/desktop_entry.h. Asked once on the start screen (settings.desktop_asked), same corner as the cloud drive
+// warning (after it, never both); Settings > Prelaunch adds or removes it later. Every start from the AppImage brings
+// an entry of ours up to date.
+static int g_desktop = -1;       // desktop_entry_state(), once per launch (-1: not checked yet)
+static bool g_desktop_card;      // asking
+static float g_title_r, g_title_b;  // the start screen title's right and bottom edge (the card stays clear of it)
+static std::string g_notice;     // (notice_popup, below)
+static void desktop_add(void) {
+    if (!desktop_entry_add()) g_notice = L("Couldn't add ReTri to the app menu.");
+    g_desktop = desktop_entry_state();
+}
+static void desktop_card(float s, float w) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.03f, 0.04f, 0.05f, 0.86f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14 * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * s, 18 * s));
+    ImGui::BeginChild("##desktop", ImVec2(w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY,
+                      ImGuiWindowFlags_NavFlattened);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(1, 0.72f, 0.4f, 1), "%s", L("Add ReTri to your app menu?"));
+    ImGui::TextColored(ImVec4(0.86f, 0.85f, 0.80f, 1), "%s", L("You can change this any time in Settings."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 4 * s));
+    int r = 0;
+    if (ImGui::Button(L("Add"))) r = 1;
+    ImGui::SameLine();
+    if (ImGui::Button(L("Not now"))) r = 2;
+    ImGui::EndChild();
+    if (!r) return;
+    if (r == 1) desktop_add();
+    else fprintf(stderr, "[launcher] app menu entry: not now\n");
+    g_settings.desktop_asked = true;
+    settings_save();
+    g_desktop_card = false;
+}
+
 
 
 // ------------------------------------------------------------------ the user's own Nintendo fonts (not shipped)
@@ -1269,7 +1308,6 @@ static bool g_aspect_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:aspect)
 extern "C" void menu_hint_arm(void);  // menu.mm
 // Something the player should know before playing (iPhone: the data folder offloaded to iCloud), in the menus' look
 // with an OK - it was a system alert (user 2026-11-11). Main thread.
-static std::string g_notice;
 static void notice_popup(float s) {
     float sc = s * 720.0f / 1080.0f;
     if (!g_notice.empty() && !ImGui::IsPopupOpen("##notice")) ImGui::OpenPopup("##notice");
@@ -2514,6 +2552,17 @@ static void prelaunch_tab(float sc) {
     }
 #endif
     storage_rows(false);  // where all of it is kept (as the setup window's Storage row)
+    if (g_desktop == DESKTOP_ABSENT || g_desktop == DESKTOP_OURS) {  // (Linux AppImage only: runtime/desktop_entry.h)
+        opt_section("App menu");
+        if (g_desktop == DESKTOP_ABSENT) {
+            if (opt_action("Add to app menu", "", "Puts ReTri and its icon in your desktop's app menu.", true))
+                desktop_add();
+        } else if (opt_action("Remove from app menu", "", "Takes ReTri out of your desktop's app menu. The AppImage "
+                              "stays where it is.", true)) {
+            if (!desktop_entry_remove()) g_notice = L("Couldn't remove ReTri from the app menu.");
+            g_desktop = desktop_entry_state();
+        }
+    }
 #ifdef __ANDROID__
     driver_rows();
 #endif
@@ -2931,6 +2980,13 @@ extern "C" void launcher_run(const char *root) {
         fprintf(stderr, "[launcher] delete %.1f GB: %s -> %s\n", gb, ok ? "ok" : "refused", status.c_str());
         if (!status.empty()) { bg_movie_stop(); g_bg = 0; page = SETUP; }
     }
+    if (g_desktop < 0) {  // (once per launch: our entry kept up to date, or the one-time question)
+        g_desktop = desktop_entry_state();
+        if (g_desktop == DESKTOP_OURS) desktop_entry_refresh();
+        g_desktop_card = g_desktop == DESKTOP_ABSENT && !g_settings.desktop_asked;
+        if (g_desktop != DESKTOP_NONE) fprintf(stderr, "[launcher] app menu entry: %s\n", g_desktop == DESKTOP_OURS ? "ours" :
+                                                g_desktop == DESKTOP_OTHER ? "added another way" : "none");
+    }
     if (g_onedrive < 0) {  // (once per launch: a "Title screen" reboot keeps it)
         if (PLAT_IOS) fprintf(stderr, "[launcher] data folder shown as: %s\n", data_root_shown().c_str());
         const char *t = getenv("LARECOMP_TEST_ONEDRIVE");
@@ -2964,7 +3020,7 @@ extern "C" void launcher_run(const char *root) {
         bool first = !skip_once;  // (later ones: Return to Launcher, the whole start screen)
         bool can = g_menu_skip_ok && first && g_settings.skip_menu && status.empty() && !g_busy && page == MAIN &&
                    g_settings.aspect_asked && g_notice.empty() && !(g_onedrive > 0 && !g_settings.onedrive_kept) &&
-                   !crashreport_should_ask();
+                   !g_desktop_card && !crashreport_should_ask();
         skip_once = true;
         if (g_menu_skip_ok && g_settings.skip_menu && !can && first)
             fprintf(stderr, "[launcher] Skip ReTri Menu: the start screen this time (%s)\n",
@@ -3300,6 +3356,7 @@ extern "C" void launcher_run(const char *root) {
                         eow_or(IM_COL32(255, 232, 120, 255), IM_COL32(240, 226, 210, 255)),
                         eow_or(IM_COL32(255, 138, 48, 255), IM_COL32(184, 138, 104, 255)), t, 3 * s);
                 ImGui::Dummy(ImVec2(sz.x * k, sz.y * k));
+                g_title_r = p.x - ImGui::GetWindowPos().x + sz.x * k, g_title_b = p.y - ImGui::GetWindowPos().y + sz.y * k;
             }
             ImGui::PopFont();
             ImGui::SetCursorPos(ImVec2(x0, 285 * s));
@@ -3799,6 +3856,16 @@ extern "C" void launcher_run(const char *root) {
                 int r = onedrive_notice(s, w, status.empty());
                 if (r == 1) onedrive_keep();
                 else if (r == 2) choose_data_folder();
+            } else if (g_desktop_card) {
+                // (beside the title, never over it: narrower where there's room, else under it - small or narrow windows)
+                float right = fmaxf(60 * s, safe_r + 30 * s), w = fminf(ds.x * 0.42f, 560 * s), y = 60 * s + safe_t;
+                float room = ds.x - right - (g_title_r + 30 * s);
+                if (g_title_r > 0 && room < w) {
+                    if (room >= 300 * s) w = room;
+                    else y = fmaxf(y, g_title_b + 16 * s);
+                }
+                ImGui::SetCursorPos(ImVec2(ds.x - w - right, y));
+                desktop_card(s, w);
             }
             if (const char *f = getenv("LARECOMP_LAUNCHER_FONT")) {  // (test) which typeface this window shows
                 const char *b = strrchr(f, '/');
