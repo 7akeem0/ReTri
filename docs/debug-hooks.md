@@ -88,6 +88,8 @@ eowrecomp --play --data-dir ~/Games/ReTri --no-update-check --set resolution=2x
 | `LARECOMP_DATA_ROOT` | folder | Use this folder as the data folder (game files copy, settings, saves, caches). Same as `--data-dir`. |
 | `LARECOMP_NO_AUDIO` | 1 / 0 | No audio output at all (game and menu sounds). `0` keeps sound. |
 | `LARECOMP_NO_MOVIE_AUDIO` | 1 | Play movies without their audio track. |
+| `LARECOMP_AUDIO_DEVICE_CH` | channel count | Open the audio device at this many channels first, as a device that has only that many would run (for testing Output 5.1 on a stereo device). |
+| `LARECOMP_AUDIO_QLOG` | 1 | Once a second, log the game audio queue: its smallest and largest size before each frame, frames rendered, catch-ups, the latest wake, and how many of the device's pulls found it short (each one is a gap of silence). |
 | `LARECOMP_WINDOW` | `WxH` | Window size in points (default: the remembered size, else 1280x720). Also stops fullscreen. |
 | `LARECOMP_WINDOW_POS` | `x,y` | Mac: window position. |
 | `LARECOMP_HIDDEN` | 1 | Never show the window: renders off screen without taking focus. The game also keeps running when unfocused. |
@@ -205,7 +207,7 @@ on a scratch save.
 
 | Variable | Values | What it does |
 |---|---|---|
-| `LARECOMP_SETTING_AT` | `frame:key=value,...` | Change an in-game menu setting at that frame. Keys: `blur_removal`, `frame_interp` (0 / 1), `text_speed` (0-2), `shadows` (0-5: Off, 0.5x, Default, 2x, 3x, 4x), `screen_filter` (0-3), `fps` (Resolution's FPS, 30 / 60), `fps_target` (Dynamic resolution's, 30 / 60), `dyn_res` (0 / 1). |
+| `LARECOMP_SETTING_AT` | `frame:key=value,...` | Change an in-game menu setting at that frame. Keys: `blur_removal`, `frame_interp` (0 / 1), `text_speed` (0-2), `shadows` (0-5: Off, 0.5x, Default, 2x, 3x, 4x), `screen_filter` (0-3), `fps` (Resolution's FPS, 30 / 60), `fps_target` (Dynamic resolution's, 30 / 60), `dyn_res` (0 / 1), `audio_out` (0 Stereo, 1 5.1). |
 | `LARECOMP_BLUR_REMOVAL` | 0 / 1 | Override the blur removal setting. |
 | `LARECOMP_PROMPTS` | `xbox`, `playstation`, `nintendo`, other = auto | Force the button icon style. |
 | `LARECOMP_MENU_AT` | frame | Open the overlay menu at that frame. |
@@ -346,6 +348,8 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_LEAN_USAGE` | 0 / 1 | Fewer image usage flags. Default on for integrated GPUs. |
 | `LARECOMP_VK_SMAA_STENCIL` | 0 / 1 | Stencil-masked SMAA. Default on for integrated GPUs. |
 | `LARECOMP_VK_RING_SYSMEM` | 1 | Put the upload ring in system memory (tests a GPU without resizable BAR). |
+| `LARECOMP_VK_RING_CHUNKS` | n | Give the upload ring no more than n 64 MB chunks (tests a PC with little memory, issue #274). At least 2: with 1 the first upload that needs a second chunk stops the game. |
+| `LARECOMP_VK_RING_CHUNK_MB` | MB | Size of the upload ring's chunks (default 64). With `LARECOMP_VK_RING_CHUNKS`, ordinary loads fill a small ring (issue #274). |
 | `LARECOMP_VK_GPU_TIMER` | 0 | No GPU timer. Dynamic resolution then goes by frame times. |
 | `LARECOMP_VK_COUNTER` | `cpu`, `frozen`, `legacy` | How the game's GPU timing counters are filled. |
 | `LARECOMP_VK_PROF` | 1 | Log time per present stage. |
