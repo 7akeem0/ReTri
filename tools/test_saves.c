@@ -20,6 +20,8 @@
 #include "saves.h"
 #include "zipfile.h"
 
+void test_saves_mount(const char *save_dir);  // (tools/test_saves_mount.c: the game's own save mount, runtime/services/fs.c)
+
 const GameVersion *game_version_of(const char *game_dir) { (void)game_dir; return NULL; }  // (no game files here)
 // (every platform: no shell; a folder's files, its folders, then itself)
 bool plat_remove_tree(const char *dir) {
@@ -344,6 +346,22 @@ int main(void) {
         if (d) closedir(d);
         CHECK(now == 1);
     }
+    // the clock behind: the backups named after the new one were made before it went back and go first, so the
+    // earlier imports' backups made while it is behind are kept (by name alone, each import removed the one before)
+    {
+        int before = 0;
+        DIR *d = opendir("backups");
+        struct dirent *e;
+        while (d && (e = readdir(d))) before += !strncmp(e->d_name, "saves-20", 8) && strncmp(e->d_name, "saves-2099", 10);
+        if (d) closedir(d);
+        make_folder("save/save_0", 52, 1, 0);
+        CHECK(saves_import("out.zip", err, sizeof err) && saves_import("out.zip", err, sizeof err));
+        int now = 0;
+        d = opendir("backups");
+        while (d && (e = readdir(d))) now += !strncmp(e->d_name, "saves-20", 8) && strncmp(e->d_name, "saves-2099", 10);
+        if (d) closedir(d);
+        CHECK(before == 1 && now == 3);  // (every backup made now kept; three of 2099's went instead)
+    }
     // two in the same second: numbered, both kept
     make_folder("save/save_0", 51, 1, 0);
     CHECK(saves_import("out.zip", err, sizeof err) && saves_import("out.zip", err, sizeof err));
@@ -393,7 +411,10 @@ int main(void) {
         bool cut_off = saves_test_cut == 0;
         saves_test_cut = 0;
         if (!cut_off) { CHECK(ok); steps_done = cut; break; }  // (past the last step: a whole import)
-        saves_finish_dir("save/save_0");
+        // made whole by the start screen and then the game's mount (odd cuts), or by the mount alone (even ones: a
+        // game started without the start screen, whose mkdir must never make an empty folder in place of the saves)
+        if (cut & 1) saves_recover();
+        test_saves_mount("save");
         int t = meta_tag("save/save_0");
         CHECK(t == 50 || t == 1);
         if (t == 50) CHECK(tag_of("save/save_0", 0, 5) == 55 && tag_of("save/save_0", 1, 0) == 60);

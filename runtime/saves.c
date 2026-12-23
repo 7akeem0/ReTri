@@ -567,8 +567,15 @@ static bool backup_name(const char *n) {
     }
     return !strcmp(t, ".zip");
 }
-// The oldest backups past KEEP_BACKUPS removed; never keep (the one just made, whatever the clock said when the
-// others were made)
+// Backups by age as far as the names tell: one named after the backup just made was made before the clock went back,
+// so it counts as older than every one named before it (RA's follow-up to #895)
+static const char *g_prune_keep;
+static int prune_order(const void *a, const void *b) {
+    bool ahead_a = backup_order(a, g_prune_keep) > 0, ahead_b = backup_order(b, g_prune_keep) > 0;
+    return ahead_a != ahead_b ? (ahead_a ? -1 : 1) : backup_order(a, b);
+}
+// The oldest backups past KEEP_BACKUPS removed; never keep (the one just made), and with the clock behind the backups
+// the earlier imports made while it was behind stay too (by age as prune_order has it, not by name alone)
 static void prune_backups(const char *keep) {
     DIR *d = opendir(BACKUPS);
     if (!d) return;
@@ -581,7 +588,8 @@ static void prune_backups(const char *keep) {
             snprintf(names[k++], 64, "%s", e->d_name);
     closedir(d);
     if (k < KEEP_BACKUPS) return;  // (k: the others; with the new one, KEEP_BACKUPS stay)
-    qsort(names, (size_t)k, 64, backup_order);
+    g_prune_keep = keep_name;
+    qsort(names, (size_t)k, 64, prune_order);
     for (int i = 0; i < k - (KEEP_BACKUPS - 1); i++) {
         char p[100];
         snprintf(p, sizeof p, BACKUPS "/%s", names[i]);
