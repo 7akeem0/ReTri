@@ -60,6 +60,7 @@ cp third_party/fonts/NotoSansSC/NotoSansSC-Regular.ttf "$APPDIR/usr/bin/"  # (ga
 cp third_party/fonts/NotoSansSC/OFL.txt "$APPDIR/usr/bin/NotoSansSC-OFL.txt"
 cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$APPDIR/usr/bin/"  # (last-resort fonts, free license)
 cp third_party/fonts/DejaVu/LICENSE "$APPDIR/usr/bin/DejaVu-LICENSE.txt"
+cp licenses/miniz.txt "$APPDIR/usr/bin/miniz-LICENSE.txt"  # (built in: saves files, the iOS export)
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
 cp -R build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
