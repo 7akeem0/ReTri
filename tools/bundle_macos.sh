@@ -74,6 +74,7 @@ cp third_party/fonts/HyliaSerif/HyliaSerifBeta-Regular.otf "$C/Resources/"  # (s
 cp third_party/fonts/HyliaSerif/README.md "$C/Resources/HyliaSerif-README.md"
 cp third_party/fonts/DejaVu/DejaVuSans.ttf third_party/fonts/DejaVu/DejaVuSans-Bold.ttf "$C/Resources/"  # (last-resort fonts)
 cp third_party/fonts/DejaVu/LICENSE "$C/Resources/DejaVu-LICENSE.txt"
+cp licenses/miniz.txt "$C/Resources/miniz-LICENSE.txt"  # (built in: saves files, the iOS export)
 
 # ---- dylibs: copy every non-system dependency, recursively; point all references at @rpath/<name>
 is_system() { case "$1" in /usr/lib/*|/System/*) return 0;; esac; return 1; }

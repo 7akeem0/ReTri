@@ -54,6 +54,7 @@ void save_editor_file_read(const char *p, uint64_t a, int64_t o, int64_t n) {}
 void dpad_items_save_read(const char *p, uint64_t a, int64_t o, int64_t n) {}  // (runtime/hle/dpad_items.c)
 void dpad_items_save_written(const char *p, uint64_t a, int64_t o, int64_t n) {}
 void pace_hitch(const char *why) {}  // (runtime/nvn/pace.c: a save commit is a stall)
+void saves_finish_dir(const char *d) { (void)d; }  // (runtime/saves.c: a cut-off import; tools/test_saves.c)
 Cpu *kernel_current_cpu(void) { return NULL; }  // (fs.c's LARECOMP_FS_TRAP: runtime/kernel.c)
 uint64_t kernel_heap_size(void) { abort(); }
 void rt_trace_dump(void) { abort(); }
