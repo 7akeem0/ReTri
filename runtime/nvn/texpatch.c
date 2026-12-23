@@ -41,6 +41,7 @@
 #include "recolour.h"
 #include "skin_face.h"
 #include "tegra.h"
+#include "tex_hash.h"
 
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -306,12 +307,6 @@ static pthread_once_t g_icons_once = PTHREAD_ONCE_INIT;
 static _Atomic uint64_t *g_icon_seen;  // (per icon: when a draw last sampled it, plat_now_ns)
 static float (*g_icon_at)[2];          // (and where: the pane's position, layout units; NAN when not known)
 
-static uint64_t fnv64(const uint8_t *p, size_t n) {
-    uint64_t h = 1469598103934665603ull;
-    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 1099511628211ull;
-    return h;
-}
-
 static void load_icons(void) {
     static const char *const arcs[] = {"region_common/ui/IconCopyActor.arc", "region_common/ui/IconItem.arc"};
     int cap = 0;
@@ -345,7 +340,7 @@ static void load_icons(void) {
                     if (g_nicons == cap) g_icons = realloc(g_icons, (size_t)(cap = cap ? cap * 2 : 128) * sizeof *g_icons);
                     EowIcon *ic = &g_icons[g_nicons++];
                     ic->w = (uint16_t)rd32(t + 20), ic->h = (uint16_t)rd32(t + 24), ic->size = size;
-                    ic->hash = fnv64(b + data, size);
+                    ic->hash = tex_hash_full(b + data, size);
                     memcpy(ic->name, b + name_at + 2, nl);
                     ic->name[nl] = 0;
                 }
@@ -365,7 +360,7 @@ static int eow_icon_identify(const NvnTexture *t, uint64_t total) {
     for (int i = 0; i < g_nicons; i++) {
         const EowIcon *ic = &g_icons[i];
         if (ic->w != t->width || ic->h != t->height || ic->size > total) continue;
-        if (hashed != ic->size) h = fnv64((const uint8_t *)(uintptr_t)t->addr, hashed = ic->size);
+        if (hashed != ic->size) h = tex_hash_full((const uint8_t *)(uintptr_t)t->addr, hashed = ic->size);
         if (h == ic->hash) {
             static int nlog;
             if (nlog++ < 16) LOG("[texpatch] icon %s (%ux%u) uploaded\n", ic->name, ic->w, ic->h);
