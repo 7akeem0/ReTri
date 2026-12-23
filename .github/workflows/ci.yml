@@ -67,7 +67,7 @@ jobs:
       - name: Packages (docs/linux.md)
         run: |
           sudo apt-get update -o Acquire::Languages=none -o Acquire::Retries=3
-          sudo apt-get install -y --no-install-recommends clang lld make pkg-config cmake ninja-build \
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev lld make pkg-config cmake ninja-build \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libvulkan-dev libshaderc-dev \
             libvulkan-memory-allocator-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
@@ -118,6 +118,8 @@ jobs:
         run: python3 tools/test_powerup_music.py
       - name: Text speed hook
         run: python3 tools/test_text_speed.py
+      - name: Sharp text (the glyph sheet at twice the size)
+        run: python3 tools/test_sharp_text.py
       - name: Movie extractor lifecycle regression
         run: |
           clang -std=gnu11 -O1 tools/test_movie_extractor.c $(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale) -pthread -o build/test-movie-extractor
@@ -245,7 +247,7 @@ jobs:
       - name: Packages (docs/linux.md)
         run: |
           sudo apt-get update -o Acquire::Languages=none -o Acquire::Retries=3
-          sudo apt-get install -y --no-install-recommends clang lld make pkg-config cmake ninja-build \
+          sudo apt-get install -y --no-install-recommends clang libclang-rt-18-dev lld make pkg-config cmake ninja-build \
             libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libvulkan-dev libshaderc-dev \
             libvulkan-memory-allocator-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
@@ -279,6 +281,8 @@ jobs:
         run: python3 tools/test_powerup_music.py
       - name: Text speed hook
         run: python3 tools/test_text_speed.py
+      - name: Sharp text (the glyph sheet at twice the size)
+        run: python3 tools/test_sharp_text.py
       - name: Movie extractor lifecycle regression
         run: |
           clang -std=gnu11 -O1 tools/test_movie_extractor.c $(pkg-config --cflags --libs libavformat libavcodec libavutil libswscale) -pthread -o build/test-movie-extractor
