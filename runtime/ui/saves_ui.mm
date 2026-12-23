@@ -213,7 +213,8 @@ void saves_rows(bool busy) {
     opt_section("Saves");
     static bool any;  // (looked up once a second, not every frame: it reads the save folder)
     static Uint64 any_at;
-    if (!any_at || SDL_GetTicks() - any_at > 1000) any = saves_any(), any_at = SDL_GetTicks();
+    // (not while a thread works: an import renames the save folder, which a scan of it would hold open on Windows)
+    if (!bg && (!any_at || SDL_GetTicks() - any_at > 1000)) any = saves_any(), any_at = SDL_GetTicks();
     if (off || !any) opt_disable_next();
     if (opt_action("Export saves", "Export...", "File 1 and File 2, with all their saved data, in one file."))
         start_export_ask();

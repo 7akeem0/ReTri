@@ -93,10 +93,16 @@ static bool replace_file(const char *from, const char *to) {
     return rename(from, to) == 0;
 #endif
 }
-// A folder renamed to a name nothing has (never over another folder)
+// A folder renamed to a name nothing has (never over another folder). Windows: tried again for a few seconds, as an
+// antivirus or the search indexer often holds a file just written for a moment, and the rename fails while it does
 static bool rename_dir(const char *from, const char *to) {
 #ifdef _WIN32
-    return MoveFileExA(from, to, MOVEFILE_WRITE_THROUGH) != 0;
+    for (int i = 0;; i++) {
+        if (MoveFileExA(from, to, MOVEFILE_WRITE_THROUGH)) return true;
+        DWORD e = GetLastError();
+        if (i == 30 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION && e != ERROR_LOCK_VIOLATION)) return false;
+        Sleep(100);
+    }
 #else
     return rename(from, to) == 0;
 #endif
@@ -271,12 +277,17 @@ static void *src_read(Src *s, const SrcFile *f, size_t *sz) {
     return b;
 }
 
-// Every file of the save folder on the disk at dir (rel: the part below it); false: too many or too big
+// Every file of the save folder on the disk at dir (rel: the part below it); false: too many or too big, or a folder
+// or file of it that can't be read (a backup missing part of the saves would be no backup: the import stops instead)
 static bool scan_disk(Src *s, const char *rel, int depth, long long *bytes) {
     char d[1400];
     snprintf(d, sizeof d, *rel ? "%s/%s" : "%s", s->dir, rel);
     DIR *dir = opendir(d);
-    if (!dir) return true;
+    if (!dir) {
+        if (!*rel && errno == ENOENT) return true;  // (no save folder at all: nothing in it)
+        LOG("[saves] %s can't be read (errno %d)\n", d, errno);
+        return false;
+    }
     struct dirent *e;
     bool ok = true;
     while (ok && (e = readdir(dir))) {
@@ -286,7 +297,12 @@ static bool scan_disk(Src *s, const char *rel, int depth, long long *bytes) {
         else snprintf(r, sizeof r, "%s", e->d_name);
         snprintf(p, sizeof p, "%s/%s", s->dir, r);
         struct stat st;
-        if (stat(p, &st) != 0) continue;
+        if (stat(p, &st) != 0) {
+            if (errno == ENOENT) continue;  // (gone since the folder was listed)
+            LOG("[saves] %s can't be read (errno %d)\n", p, errno);
+            ok = false;
+            break;
+        }
         if (!part_ok(e->d_name, strlen(e->d_name))) {
             size_t k = strlen(e->d_name);
             if (!(k > 8 && !strcmp(e->d_name + k - 8, ".pending"))) LOG("[saves] %s left out (its name)\n", p);
@@ -310,7 +326,7 @@ static bool src_disk(Src *s, const char *dir) {
     snprintf(s->dir, sizeof s->dir, "%s", dir);
     long long bytes = 0;
     if (scan_disk(s, "", 0, &bytes)) return true;
-    LOG("[saves] %s: too many files, or too big, for a save folder\n", dir);
+    LOG("[saves] %s: unreadable, or too many files or too big for a save folder\n", dir);
     src_close(s);
     return false;
 }
@@ -546,7 +562,8 @@ bool saves_export(const char *zip, char *err, size_t n) {
 }
 
 // ---- import
-// Backups by age, oldest first: saves-<date>-<time>.zip, then -2.zip, -3.zip, ... made in the same second
+// Backups by age, oldest first: saves-<date>-<time>.zip (UTC, so a clock change for summer time or a new time zone
+// never makes a newer backup look older), then -2.zip, -3.zip, ... made in the same second
 static int backup_number(const char *name) {
     const char *dash = strlen(name) > 21 ? name + 21 : "";  // (after "saves-YYYYMMDD-HHMMSS")
     return *dash == '-' ? atoi(dash + 1) : 1;
@@ -606,11 +623,11 @@ static bool backup(char *made, size_t made_n) {
     if (!s.n) { src_close(&s); return true; }
     mkdir(BACKUPS, 0755);
     time_t now = time(NULL);
-    struct tm tm;
+    struct tm tm;  // (UTC: prune_order compares the names)
 #ifdef _WIN32
-    localtime_s(&tm, &now);
+    gmtime_s(&tm, &now);
 #else
-    localtime_r(&now, &tm);
+    gmtime_r(&now, &tm);
 #endif
     char p[100];
     for (int k = 1; k < 100; k++) {  // (two in the same second: the second one numbered)
@@ -674,9 +691,9 @@ bool saves_import(const char *path, char *err, size_t n) {
     // inspected: a save that doesn't check out now stops the import), written in full and flushed
     const char *stage = SAVE_DIR STAGE_SUFFIX, *aside = SAVE_DIR ASIDE_SUFFIX;
     mkdirs(SAVE_PARENT);
-    remove_tree(stage);
-    mkdirs(stage);
-    bool ok = is_dir(stage);
+    bool ok = remove_tree(stage) && !is_dir(stage);  // (a leftover that can't be removed would mix into the new saves)
+    if (ok) mkdirs(stage), ok = is_dir(stage);
+    if (!ok) LOG("[saves] %s can't be cleared or made\n", stage), say(err, n, LN("Couldn't write a save. Nothing was changed."));
     for (int i = 0; ok && i < s.n; i++) {
         const SrcFile *f = &s.f[i];
         size_t sz = 0;

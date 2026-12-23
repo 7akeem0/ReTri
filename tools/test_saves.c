@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <utime.h>
 #ifdef _WIN32
@@ -366,6 +367,46 @@ int main(void) {
     make_folder("save/save_0", 51, 1, 0);
     CHECK(saves_import("out.zip", err, sizeof err) && saves_import("out.zip", err, sizeof err));
     CHECK(count_files("backups") == 20 + 2);
+
+    // ---- backups are named in UTC (prune_order compares names; local time goes back an hour every autumn)
+    clean();
+    make_folder("save/save_0", 50, 1, 0);
+    {
+        char before[32], after[32];
+        time_t t0 = time(NULL);
+        strftime(before, sizeof before, "saves-%Y%m%d-%H", gmtime(&t0));
+        CHECK(saves_import("out.zip", err, sizeof err));
+        time_t t1 = time(NULL);
+        strftime(after, sizeof after, "saves-%Y%m%d-%H", gmtime(&t1));
+        DIR *d = opendir("backups");
+        struct dirent *e;
+        int utc = 0;
+        while (d && (e = readdir(d))) utc += !strncmp(e->d_name, before, strlen(before)) || !strncmp(e->d_name, after, strlen(after));
+        if (d) closedir(d);
+        CHECK(utc == 1);
+    }
+
+#ifndef _WIN32
+    // ---- a save folder that can't be read whole: no partial backup, nothing replaced (as root every folder reads)
+    if (geteuid() != 0) {
+        clean();
+        make_folder("save/save_0", 50, 2, 2);
+        chmod("save/save_0/slot01", 0);
+        CHECK(!saves_import("out.zip", err, sizeof err) && strstr(err, "back up"));
+        chmod("save/save_0/slot01", 0755);
+        CHECK(meta_tag("save/save_0") == 50 && tag_of("save/save_0", 1, 1) == 61 && count_files("backups") == 0);
+        CHECK(!exists("save/save_0.import") && !exists("save/save_0.replaced"));
+        // a cut-off import's folder that can't be removed: never mixed into the new saves, nothing replaced
+        make_folder("save/save_0.import/slot01/file05", 90, 0, 0);
+        write_bytes("save/save_0.import/slot01/file05/main.bin", "old", 3, 0);
+        chmod("save/save_0.import/slot01/file05", 0500);
+        CHECK(!saves_import("out.zip", err, sizeof err) && *err);
+        CHECK(meta_tag("save/save_0") == 50 && tag_of("save/save_0", 1, 1) == 61 && !exists("save/save_0/slot01/file05"));
+        chmod("save/save_0.import/slot01/file05", 0755);
+        saves_recover();
+        CHECK(!exists("save/save_0.import") && meta_tag("save/save_0") == 50);
+    }
+#endif
 
     // ---- size caps (the test's build caps a folder at 1 MB)
     clean();
