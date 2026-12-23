@@ -175,6 +175,7 @@ extern "C" const char *larecomp_version(void) { return LARECOMP_VERSION; }  // (
 #include "update_notes.h"  // tag_rank, tag_label; the update dialog's changelog
 #include "update.h"
 #include "sparkle.h"
+#include "../desktop_entry.h"
 
 static std::string g_update_tag;   // a newer release's tag (g_update_lock)
 static std::string g_update_json;  // the releases list it came from (the dialog's changelog)
@@ -955,6 +956,44 @@ static void onedrive_keep(void) {
     fprintf(stderr, "[launcher] %s warning: kept here\n", g_onedrive_name);
 }
 
+// ------------------------------------------------------------------ Linux AppImage: the app menu entry
+// runtime/desktop_entry.h. Asked once on the start screen (settings.desktop_asked), same corner as the cloud drive
+// warning (after it, never both); Settings > Prelaunch adds or removes it later. Every start from the AppImage brings
+// an entry of ours up to date.
+static int g_desktop = -1;       // desktop_entry_state(), once per launch (-1: not checked yet)
+static bool g_desktop_card;      // asking
+static float g_title_r, g_title_b;  // the start screen title's right and bottom edge (the card stays clear of it)
+static std::string g_notice;     // (notice_popup, below)
+static void desktop_add(void) {
+    if (!desktop_entry_add()) g_notice = L("Couldn't add ReTri to the app menu.");
+    g_desktop = desktop_entry_state();
+}
+static void desktop_card(float s, float w) {
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.03f, 0.04f, 0.05f, 0.86f));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 14 * s);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * s, 18 * s));
+    ImGui::BeginChild("##desktop", ImVec2(w, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_AutoResizeY,
+                      ImGuiWindowFlags_NavFlattened);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
+    ImGui::PushTextWrapPos(0);
+    ImGui::TextColored(ImVec4(1, 0.72f, 0.4f, 1), "%s", L("Add ReTri to your app menu?"));
+    ImGui::TextColored(ImVec4(0.86f, 0.85f, 0.80f, 1), "%s", L("You can change this any time in Settings."));
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, 4 * s));
+    int r = 0;
+    if (ImGui::Button(L("Add"))) r = 1;
+    ImGui::SameLine();
+    if (ImGui::Button(L("Not now"))) r = 2;
+    ImGui::EndChild();
+    if (!r) return;
+    if (r == 1) desktop_add();
+    else fprintf(stderr, "[launcher] app menu entry: not now\n");
+    g_settings.desktop_asked = true;
+    settings_save();
+    g_desktop_card = false;
+}
+
 
 
 // ------------------------------------------------------------------ the user's own Nintendo fonts (not shipped)
@@ -1269,7 +1308,6 @@ static bool g_aspect_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:aspect)
 extern "C" void menu_hint_arm(void);  // menu.mm
 // Something the player should know before playing (iPhone: the data folder offloaded to iCloud), in the menus' look
 // with an OK - it was a system alert (user 2026-11-11). Main thread.
-static std::string g_notice;
 static void notice_popup(float s) {
     float sc = s * 720.0f / 1080.0f;
     if (!g_notice.empty() && !ImGui::IsPopupOpen("##notice")) ImGui::OpenPopup("##notice");
@@ -1357,12 +1395,14 @@ static void update_notes_draw(float sc) {
     }
     ImGui::PopTextWrapPos();
 }
+static bool data_move_active(void);
 static void update_dialog(float s) {
     float sc = s * 720.0f / 1080.0f;
     pthread_mutex_lock(&g_update_lock);
     std::string tag = g_update_tag;
     pthread_mutex_unlock(&g_update_lock);
-    if (g_update_open && !ImGui::IsPopupOpen("##update")) ImGui::OpenPopup("##update");
+    // (not while the data folder is being moved: an update's restart would cut the move off)
+    if (g_update_open && !ImGui::IsPopupOpen("##update") && !data_move_active()) ImGui::OpenPopup("##update");
     ImVec2 ds = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(fminf(ds.x * 0.9f, 1300 * sc), 0));
@@ -1386,11 +1426,17 @@ static void update_dialog(float s) {
     ImGui::Spacing();
     bool updater = update_button_shown(tag), sparkle = updater && sparkle_available();
     const char *why = NULL;
-    bool can = updater && (sparkle || update_available(&why));
+    // (asked only while no update runs here: it reads the journal the update thread is writing)
+    bool idle = st == UPDATE_IDLE || st == UPDATE_FAILED;
+    bool can = updater && (sparkle || (idle && update_available(&why))) && !data_move_active();
     if (updater && !can && st == UPDATE_IDLE) {
         static std::string logged;
         if (logged != tag) logged = tag, fprintf(stderr, "[launcher] Update off here: %s\n", why ? why : "?");
-        ImGui::TextColored(plastic_col(th.text_dim), "%s", L("Update can't change the app's files here. Use Download."));
+        if (why == update_why_undo)
+            ImGui::TextColored(plastic_col(th.warn), "%s", L("An update didn't finish. Start the game again to undo it."));
+        else if (why == update_why_busy)
+            ImGui::TextColored(plastic_col(th.text_dim), "%s", L("Another copy of the game is finishing an update. Try again soon."));
+        else ImGui::TextColored(plastic_col(th.text_dim), "%s", L("Update can't change the app's files here. Use Download."));
     }
     if (running) {
         ImGui::TextUnformatted(st == UPDATE_DONE ? L("Restarting...") : L(msg));
@@ -2149,12 +2195,28 @@ static void draw_busy_overlay(ImVec2 ds, const std::string &job, bool test_busy,
 
 // ------------------------------------------------------------------ the data folder (runtime/paths.h): another one
 // picked (Settings > Prelaunch, the System window), the data moved there or a fresh start, then a restart there
-enum { DF_NONE, DF_ASK, DF_MOVING, DF_FAILED, DF_RESTART };
+enum { DF_NONE, DF_ASK, DF_MOVING, DF_FAILED, DF_RESTART, DF_SPARKLE };  // (DF_SPARKLE: Sparkle restarts the app)
 static int g_df;                  // (main thread)
 static std::string g_df_pick;     // the folder picked (g_lock: the dialog calls back on any thread)
+static bool data_move_active(void) { return g_df != DF_NONE; }  // (asked, moving, or about to restart)
+// A quit during a move (the window closed, Cmd-Q, Sparkle quitting the app to install an update) doesn't cut it off
+// half-way: while it copies or checks, the move is cancelled (the copy removed, the data stays where it was); once the
+// switch is made, its last step (removing the old copy) finishes. Then the app quits. A second quit (a move stuck on a
+// drive that went away) quits at once: the move's notes finish or undo it at the next start (paths.c).
+static bool g_quit_after_move;
+static uint64_t g_quit_after_move_at;  // (when that quit came: SDL_GetTicks)
+static uint64_t g_df_sparkle_at;  // (when Sparkle was asked to restart the app: SDL_GetTicks)
 static RtDataTarget g_df_t;
 static const char *g_df_cloud;    // the folder picked is synced to a cloud drive too (its name; NULL: not)
 static std::atomic<int> g_df_step{0}, g_df_result{0};  // result: 0 running, 1 moved, -1 failed
+// The quit that waited goes on once the move is done or undone. Checked every loop, drawn or not (a minimised window
+// draws no frames)
+static void quit_if_move_ended(void) {
+    if (!g_quit_after_move || g_df_result == 0) return;
+    fprintf(stderr, "[launcher] the data folder move ended: quitting\n");
+    fflush(stderr);
+    exit(0);
+}
 static std::atomic<float> g_df_frac{0};
 static char g_df_err[600];
 static bool g_df_auto_move, g_df_auto_fresh;  // (test: LARECOMP_LAUNCHER_DATA_PICK=<folder>:move / :fresh)
@@ -2200,6 +2262,11 @@ static void df_restart(void) {
 #if PLAT_IOS
     g_df = DF_RESTART;  // (no exec on iOS: the app ends on OK, the player opens it again)
 #else
+    if (sparkle_hold_relaunch(false)) {  // (an update was waiting: its relaunch is the restart)
+        g_df = DF_SPARKLE, g_df_sparkle_at = SDL_GetTicks();
+        return;
+    }
+    update_release_lock();  // (Windows: this process waits for the new one, which must find the update lock free)
     rt_paths_restart();
     snprintf(g_df_err, sizeof g_df_err, "%s", LN("Couldn't restart ReTri. Start it again to use the new folder."));
     g_df = DF_FAILED;
@@ -2221,9 +2288,12 @@ static bool android_on_sd(const char *p) {
 // The question / the move's progress, in front of everything (called at the start screen's top level)
 static void data_folder_popup(float s) {
     float sc = s * 720.0f / 1080.0f;
+    if (g_df != DF_SPARKLE) sparkle_hold_relaunch(data_move_active());  // (macOS: Sparkle's relaunch waits for a move)
+    int ust = update_status(NULL, NULL, 0);
+    bool updating = ust == UPDATE_RUNNING || ust == UPDATE_DONE;  // (its restart would cut a move off: the pick waits)
     pthread_mutex_lock(&g_lock);
     std::string pick;
-    pick.swap(g_df_pick);
+    if (!updating) pick.swap(g_df_pick);
     bool busy = g_busy;
     pthread_mutex_unlock(&g_lock);
     if (!pick.empty() && g_df == DF_NONE && !busy) {
@@ -2316,11 +2386,14 @@ static void data_folder_popup(float s) {
             if (ImGui::Button(L("Cancel"), bw) || (esc && !g_df_cancelling)) g_df_cancelling = true, rt_data_move_cancel();
             ImGui::EndDisabled();
         }
+        if (r != 0) quit_if_move_ended();
         if (r == 1) df_restart();
         else if (r == -1 && g_df_cancelling) close = true;  // (cancelled: nothing to report)
         else if (r == -1) g_df = DF_FAILED;
         if (r != 0) g_df_cancelling = false;
-    } else if (g_df == DF_RESTART) {
+    } else if (g_df == DF_SPARKLE && SDL_GetTicks() - g_df_sparkle_at < 15000) {
+        ImGui::TextUnformatted(L("Restarting..."));
+    } else if (g_df == DF_RESTART || g_df == DF_SPARKLE) {  // (DF_SPARKLE: Sparkle didn't quit the app - its error, say)
         ImGui::TextUnformatted(L("ReTri needs to restart to use the new folder. It closes now; open it again."));
         ImGui::Spacing();
         if (ImGui::Button(L("OK"), bw)) { fflush(stderr); exit(0); }
@@ -2479,6 +2552,17 @@ static void prelaunch_tab(float sc) {
     }
 #endif
     storage_rows(false);  // where all of it is kept (as the setup window's Storage row)
+    if (g_desktop == DESKTOP_ABSENT || g_desktop == DESKTOP_OURS) {  // (Linux AppImage only: runtime/desktop_entry.h)
+        opt_section("App menu");
+        if (g_desktop == DESKTOP_ABSENT) {
+            if (opt_action("Add to app menu", "", "Puts ReTri and its icon in your desktop's app menu.", true))
+                desktop_add();
+        } else if (opt_action("Remove from app menu", "", "Takes ReTri out of your desktop's app menu. The AppImage "
+                              "stays where it is.", true)) {
+            if (!desktop_entry_remove()) g_notice = L("Couldn't remove ReTri from the app menu.");
+            g_desktop = desktop_entry_state();
+        }
+    }
 #ifdef __ANDROID__
     driver_rows();
 #endif
@@ -2896,6 +2980,13 @@ extern "C" void launcher_run(const char *root) {
         fprintf(stderr, "[launcher] delete %.1f GB: %s -> %s\n", gb, ok ? "ok" : "refused", status.c_str());
         if (!status.empty()) { bg_movie_stop(); g_bg = 0; page = SETUP; }
     }
+    if (g_desktop < 0) {  // (once per launch: our entry kept up to date, or the one-time question)
+        g_desktop = desktop_entry_state();
+        if (g_desktop == DESKTOP_OURS) desktop_entry_refresh();
+        g_desktop_card = g_desktop == DESKTOP_ABSENT && !g_settings.desktop_asked;
+        if (g_desktop != DESKTOP_NONE) fprintf(stderr, "[launcher] app menu entry: %s\n", g_desktop == DESKTOP_OURS ? "ours" :
+                                                g_desktop == DESKTOP_OTHER ? "added another way" : "none");
+    }
     if (g_onedrive < 0) {  // (once per launch: a "Title screen" reboot keeps it)
         if (PLAT_IOS) fprintf(stderr, "[launcher] data folder shown as: %s\n", data_root_shown().c_str());
         const char *t = getenv("LARECOMP_TEST_ONEDRIVE");
@@ -2929,7 +3020,7 @@ extern "C" void launcher_run(const char *root) {
         bool first = !skip_once;  // (later ones: Return to Launcher, the whole start screen)
         bool can = g_menu_skip_ok && first && g_settings.skip_menu && status.empty() && !g_busy && page == MAIN &&
                    g_settings.aspect_asked && g_notice.empty() && !(g_onedrive > 0 && !g_settings.onedrive_kept) &&
-                   !crashreport_should_ask();
+                   !g_desktop_card && !crashreport_should_ask();
         skip_once = true;
         if (g_menu_skip_ok && g_settings.skip_menu && !can && first)
             fprintf(stderr, "[launcher] Skip ReTri Menu: the start screen this time (%s)\n",
@@ -3058,8 +3149,25 @@ extern "C" void launcher_run(const char *root) {
             }
 #endif
             if (!launcher_pad_event(e)) ImGui_ImplSDL3_ProcessEvent(&e);
-            if (e.type == SDL_EVENT_QUIT) exit(0);
+            if (e.type == SDL_EVENT_QUIT) {
+                if (g_df != DF_MOVING) exit(0);
+                if (g_quit_after_move && SDL_GetTicks() - g_quit_after_move_at > 500) {
+                    fprintf(stderr, "[launcher] second quit during the data folder move: quitting now, the next start "
+                                    "finishes or undoes it\n");
+                    fflush(stderr);
+                    exit(0);
+                }
+                if (!g_quit_after_move) {
+                    g_quit_after_move_at = SDL_GetTicks();
+                    bool undo = g_df_step < 2 && g_df_result == 0;
+                    fprintf(stderr, "[launcher] quit during the data folder move: %s first\n",
+                            undo ? "cancelling it" : "finishing it");
+                    if (undo && !g_df_cancelling) g_df_cancelling = true, rt_data_move_cancel();
+                }
+                g_quit_after_move = true;
+            }
         }
+        quit_if_move_ended();
         if (ui_in_background()) { SDL_Delay(50); continue; }  // (iOS: a Metal drawable there is an error)
         // extraction finished: re-check, load the background
         pthread_mutex_lock(&g_lock);
@@ -3248,6 +3356,7 @@ extern "C" void launcher_run(const char *root) {
                         eow_or(IM_COL32(255, 232, 120, 255), IM_COL32(240, 226, 210, 255)),
                         eow_or(IM_COL32(255, 138, 48, 255), IM_COL32(184, 138, 104, 255)), t, 3 * s);
                 ImGui::Dummy(ImVec2(sz.x * k, sz.y * k));
+                g_title_r = p.x - ImGui::GetWindowPos().x + sz.x * k, g_title_b = p.y - ImGui::GetWindowPos().y + sz.y * k;
             }
             ImGui::PopFont();
             ImGui::SetCursorPos(ImVec2(x0, 285 * s));
@@ -3747,6 +3856,16 @@ extern "C" void launcher_run(const char *root) {
                 int r = onedrive_notice(s, w, status.empty());
                 if (r == 1) onedrive_keep();
                 else if (r == 2) choose_data_folder();
+            } else if (g_desktop_card) {
+                // (beside the title, never over it: narrower where there's room, else under it - small or narrow windows)
+                float right = fmaxf(60 * s, safe_r + 30 * s), w = fminf(ds.x * 0.42f, 560 * s), y = 60 * s + safe_t;
+                float room = ds.x - right - (g_title_r + 30 * s);
+                if (g_title_r > 0 && room < w) {
+                    if (room >= 300 * s) w = room;
+                    else y = fmaxf(y, g_title_b + 16 * s);
+                }
+                ImGui::SetCursorPos(ImVec2(ds.x - w - right, y));
+                desktop_card(s, w);
             }
             if (const char *f = getenv("LARECOMP_LAUNCHER_FONT")) {  // (test) which typeface this window shows
                 const char *b = strrchr(f, '/');

@@ -38,6 +38,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Settings > Interface: rows are the normal height, as on the other Settings pages (peiikai/LASRecomp#1028).
 
 ### Fixed
+- Windows: no more short dropouts in the game's sound. Tiny gaps of silence, about 35 a second, made it sound
+  rough on some PCs.
+- Audio Output set to 5.1 no longer makes the game much quieter on stereo speakers and headphones: a device with
+  fewer than six channels now gets the same mix as Stereo.
+- Windows, Linux and Android: the game no longer stops with "out of memory" on devices with 8 GB of RAM when a
+  place with many new textures loads, such as at some statues (#274).
+- Dark bands no longer cross the picture in some lit rooms when the game draws at a low resolution, such as in a
+  very small window.
+- Less stutter the first time some places and effects show: 509 more shader variants are prepared on the start
+  screen.
+- Android, iPhone and iPad: in Swordfighter Form the on-screen Y, X and A buttons show the sword, bow and bombs the
+  HUD shows, instead of the wrong icons (#278).
+- Windows (AMD): depth-only draws skip the fragment shader on AMD's driver, which in LAS Recomp ran smoother and
+  hung the GPU less often. The first launch rebuilds some shaders once.
+- macOS and Linux: Audio > Output 5.1 now plays in 5.1. The menu sounds opened the audio device in stereo first,
+  so the game's 5.1 sound was folded down to two channels.
+- Linux, Android, iPhone, iPad and Windows 10, without the Switch fonts imported: in English, French, German,
+  Italian, Spanish, Dutch and Portuguese the text is no longer about 10% wider than on the console, so long lines
+  fit their boxes again instead of running over or breaking mid-word.
+- Update is safer: a second copy of ReTri started during an update leaves it alone, an update stopped part-way is
+  finished or undone at the next start, Update stays off until then, and on macOS an update waits for a data folder
+  move. Quitting during a data folder move waits for it, and a second quit exits at once.
 - Android: menus in Chinese, Japanese and Korean showed "?" instead of the characters (#246).
 - Android 17: the app closed at once on start. The phone's Chinese, Japanese and Korean font is a kind ReTri
   can't read, so ReTri skips it and uses its own fonts (#270).

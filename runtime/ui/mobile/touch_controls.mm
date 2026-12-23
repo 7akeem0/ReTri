@@ -26,7 +26,8 @@
 // A B X Y, L R ZL ZR, Plus / Minus and a D-pad (the echo list, accessories) - from the moment the game runs, with
 // the Switch letters on them; nothing reads LA's save. A drag on the game's screen pans the camera (the right stick,
 // C_PAN). They take the look of the inventory screen's background (eow_disc), laid out as LA's; Y and X show the echo
-// or item on the HUD's Y / X buttons (texpatch_eow_slot_icon: the icons the HUD draws).
+// or item on the HUD's Y / X buttons, and in Swordfighter Form Y / X / A its three (texpatch_eow_slot_icon: the icons
+// the HUD draws).
 // A quick tap still reaches the game (a button is held at least 80 ms). LARECOMP_TOUCH_SHOW_INPUT=1 (videos, tests):
 // scripted input (LARECOMP_INPUT) lights the buttons and moves the stick as a thumb would.
 #include <SDL3/SDL.h>
@@ -1129,8 +1130,8 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
                 dl->AddLine(ImVec2(c.x - u, c.y + k * u * 0.6f), ImVec2(c.x + u, c.y + k * u * 0.6f), ink, 3 * th);
             continue;
         }
-        // (EoW: Y and X show the echo or item the HUD's Y / X buttons show)
-        const char *in = eow() ? (i == C_Y ? texpatch_eow_slot_icon(0) : i == C_X ? texpatch_eow_slot_icon(1) : NULL) : g_editing && i != C_X && i != C_Y ? icon_of(X_PLAY, i) : icon_of(ctx, i);
+        // (EoW: Y and X show the echo or item the HUD's Y / X buttons show; A too in Swordfighter Form, its item)
+        const char *in = eow() ? (i == C_Y ? texpatch_eow_slot_icon(0) : i == C_X ? texpatch_eow_slot_icon(1) : i == C_A ? texpatch_eow_slot_icon(2) : NULL) : g_editing && i != C_X && i != C_Y ? icon_of(X_PLAY, i) : icon_of(ctx, i);
         ImTextureID tex = in ? ui_game_icon(in) : (ImTextureID)0;
         if (tex) {
             icon(dl, tex, p, r, fa);
