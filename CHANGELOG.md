@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Shaders whose pixels stop early take their texture detail level from the pixels still drawn beside them, so a
   decal's edge can't pick a far, blurry texture level and draw a thin outline (from LAS Recomp).
 - Settings > Interface: rows are the normal height, as on the other Settings pages (peiikai/LASRecomp#1028).
+- Processors with AVX-512 (AMD Ryzen 7000 and later, Intel 11th generation and some server chips): textures and 3D
+  drawing take a little less processor time. Every other processor runs the game as before.
 
 ### Fixed
 - Windows: no more short dropouts in the game's sound. Tiny gaps of silence, about 35 a second, made it sound
