@@ -9,23 +9,20 @@
 
 namespace {
 
-// A message as the game's text writer reads it: UTF-16, zero-terminated. The control tags keep their place, without
-// their payload.
+// A message as UTF-16, zero-terminated, without its control tags: letters on both sides of one join.
 std::vector<u16> reader_text(const std::string &raw) {
     std::vector<u16> out;
     auto at = [&](size_t i) -> u32 { return i < raw.size() ? (u8)raw[i] : 0; };
     for (size_t i = 0; u32 b = at(i);) {
         if (b == 0x0E) {
-            out.insert(out.end(), {0x0E, 0, 0, 0});
             i += 7 + (at(i + 5) | at(i + 6) << 8);
         } else if (b == 0x0F) {
-            out.insert(out.end(), {0x0F, 0, 0});
             i += 5;
         } else {
             int n = b < 0xC0 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
             u32 c = n == 1 ? b : b & (0x7F >> n);
             for (int k = 1; k < n; k++) c = c << 6 | (at(i + k) & 0x3F);
-            // (bad UTF-8 can't make a control code: a tag without its words would lead out of the text)
+            // (bad UTF-8 can't make a control code)
             out.push_back(n == 1 || (c >= 0x80 && c <= 0xFFFF) ? (u16)c : 0xFFFD);
             i += n;
         }
@@ -75,11 +72,8 @@ public:
 
 void count_words(const std::vector<u16> &text, rtl::WordOrder &count) {
     Word word;
-    rtl::ReaderState st = {};
-    for (const u16 *p = text.data(), *end = p + text.size() - 1; p < end; p = st.next) {
-        rtl::read_shaped(st, p, end, *p);  // (only to step over the tags)
-        u32 c = *p;
-        if (c == 0x0E || c == 0x0F || rtl::is_mark(c) || (c >= 0xFE70 && c <= 0xFE7F)) continue;  // (inside words)
+    for (u32 c : text) {
+        if (rtl::is_mark(c) || (c >= 0xFE70 && c <= 0xFE7F)) continue;  // (inside words)
         if (rtl::row(c) || c == rtl::kTatweel || (c >= 0xFB50 && c <= 0xFEFC)) word.add(c);
         else word.end(count);
     }

@@ -313,22 +313,25 @@ inline bool form_joins(u32 c, bool* to_prev, bool* to_next) {
     return false;
 }
 
-// What follows the MSBT tag at p: 0x0E, group, type, payload size in bytes, payload; or 0x0F, group, type. A tag that
-// doesn't fit before end ends the text.
+// The text writer's own control codes. The game's message code makes them from the MSBT tags before a text box gets the
+// text; the writer ignores any other code but a tab and a line break.
+inline bool is_tag(u32 c) { return (c >= 1 && c <= 4) || c == 0x0F; }
+
+// What follows the control code at p: 1 colour and 2 font, a number; 3 size, three digits; 4 ruby, the length of the
+// text below it, its own length and the ruby; 0x0F space, four digits. One that doesn't fit before end ends the text.
 inline const u16* after_tag(const u16* p, const u16* end) {
-    long long left = end - p, n = 3;
-    if (*p == 0x0E) {
-        if (left < 4) return end;
-        n = 4 + (p[3] >> 1);
-    }
+    long long left = end - p, n = 2;
+    if (*p == 3) n = 4;
+    else if (*p == 0x0F) n = 5;
+    else if (*p == 4) n = left > 2 ? 3 + p[2] : left;
     return n < left ? p + n : end;
 }
 
-// Next visible character from p on, skipping MSBT tags and transparent marks. Stops at control characters; 0 at end.
+// Next visible character from p on, skipping tags and transparent marks. Stops at control characters; 0 at end.
 inline u32 peek_next(const u16* p, const u16* end) {
     for (int guard = 0; guard < 64 && p < end; ++guard) {
         u32 c = *p;
-        if (c == 0x0E || c == 0x0F) { p = after_tag(p, end); continue; }
+        if (is_tag(c)) { p = after_tag(p, end); continue; }
         if (is_mark(c)) { ++p; continue; }
         return c;
     }
@@ -392,8 +395,8 @@ inline u32 shape_at(ReaderState& st, const u16* p, const u16* end, u32 c, const 
 // What the game's reader gets for the character at p: letters in their contextual form, anything else unchanged.
 // The game also reads the character at end, which it then drops.
 inline u32 read_shaped(ReaderState& st, const u16* p, const u16* end, u32 c) {
-    if (p < end && (c == 0x0E || c == 0x0F)) {
-        // The tag processor consumes the payload without calling the reader again.
+    if (p < end && is_tag(c)) {
+        // The tag processor consumes what belongs to it without calling the reader again.
         st.next = after_tag(p, end);
         return c;
     }

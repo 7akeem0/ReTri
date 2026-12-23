@@ -24,6 +24,17 @@ static u32 read(Cpu *c, const u16 *p, uintptr_t reader = PRINT_READER) {
     return c->x[8];
 }
 
+// How many characters the game's tag processor takes after a control code
+static int tag_payload(const u16 *p) {
+    switch (*p) {
+    case 1: case 2: return 1;  // colour, font: a number
+    case 3: return 3;          // size: digits
+    case 4: return 2 + p[2];   // ruby: two lengths, the ruby
+    case 15: return 4;         // space: digits
+    }
+    return 0;
+}
+
 extern "C" void guest_call(Cpu *c, uint64_t target) {
     if (target == OTHER(ARABIC_REGISTER_CHAR) || target == OTHER(ARABIC_REGISTER_BULK)) {
         assert(c->x[2] == 42 && c->x[5] == 15);
@@ -49,7 +60,13 @@ extern "C" void guest_call(Cpu *c, uint64_t target) {
     assert(w->cursor_x == 0 && w->buf->count == 0);
     ST64(c->sp + PRINT_END, text + c->x[2]);
     for (int i = 0; i < (int)c->x[2]; ++i) {
-        if (read(c, text + i) == '\n') {
+        u32 code = read(c, text + i);
+        if (int skip = tag_payload(text + i)) {
+            assert(code == text[i]);
+            i += skip;
+            continue;
+        }
+        if (code == '\n') {
             w->cursor_x = 0;
             w->cursor_y += 2;
             continue;
@@ -63,11 +80,11 @@ extern "C" void guest_call(Cpu *c, uint64_t target) {
 }
 
 // A zero result leaves the original instruction in charge. Check its inputs and the existing layout
-// byte for byte, including a colour tag, a button icon, a word stored shaped and
+// byte for byte, including a button icon in its own font, a space, a word stored shaped and
 // reversed and an Arabic character in a player name.
 static void check_passthrough() {
     assert(!g_rtl_layout);
-    const u16 original[] = {0xfe96, 0xfef4, 0xfe91, 'P', 'l', 'a', 'y', ' ', 14, 0, 3, 2, 1, 0xe001, 15, 0, 3,
+    const u16 original[] = {0xfe96, 0xfef4, 0xfe91, 'P', 'l', 'a', 'y', ' ', 2, 3, 0xe001, 2, 1, 15, '0', '0', '4', '0',
                             0x00e9, 0x65e5, 0x672c, '1', '2', 0x628, 0};
     u16 text[sizeof original / sizeof *original];
     memcpy(text, original, sizeof text);
@@ -129,17 +146,17 @@ static void check_text_end(Cpu *c) {
         assert(first({0x628}, 0) == 0xfe8f);
         assert(first({0x644}, 1) == 0xfedd);
         assert(first({0x628, 0x64e}, 2) == 0xfe8f);
-        // Tags cut off at every length, and payload sizes past the end of the text
-        assert(first({0x628, 14}, 2) == 0xfe8f);
-        assert(first({0x628, 14, 1}, 3) == 0xfe8f);
-        assert(first({0x628, 14, 1, 2}, 4) == 0xfe8f);
-        assert(first({0x628, 14, 1, 2, 0}, 5) == 0xfe8f);
-        assert(first({0x628, 14, 1, 2, 2, 0x628}, 6) == 0xfe8f);
-        assert(first({0x628, 14, 1, 2, 4, 0x628}, 6) == 0xfe8f);
-        assert(first({0x628, 14, 1, 2, 0xffff, 0x628}, 6) == 0xfe8f);
-        assert(first({0x628, 15}, 2) == 0xfe8f);
-        assert(first({0x628, 15, 1, 2}, 4) == 0xfe8f);
-        assert(first({0x628, 15, 1, 2, 0x628}, 5) == 0xfe91);
+        // Control codes cut off at every length, with a letter where a number should be, and a length past the end
+        for (std::vector<u16> tag : {std::vector<u16>{1, 0x628}, {2, 0x628}, {3, '1', '0', 0x628},
+                                     {4, 1, 2, 0x628, 0x628}, {4, 1, 0}, {15, '0', '0', '5', 0x628}}) {
+            tag.insert(tag.begin(), 0x628);
+            for (size_t n = 2; n <= tag.size(); n++) assert(first({tag.begin(), tag.begin() + n}, n) == 0xfe8f);
+            tag.push_back(0x628);
+            assert(first(tag, tag.size()) == 0xfe91);
+            assert(first(tag, tag.size() - 1) == 0xfe8f);
+        }
+        assert(first({0x628, 4, 1, 0xffff, 0x628}, 5) == 0xfe8f);
+        assert(first({0x628, 14, 0x628}, 3) == 0xfe8f);  // (the game's writer has no such code)
     }
     const u16 pair[] = {0x628, 0x628};
     assert(read(c, pair, 16) == 0xfe8f);  // a reader without a known end: nothing after the letter counts
@@ -156,16 +173,25 @@ int main() {
     Cpu c = {};
     c.sp = (uintptr_t)stack;
     check_text_end(&c);
-    u16 tagged[] = {0x628, 14, 1, 2, 2, 99, 0x644, 0x64e, 0x627, 0};
-    ST64(c.sp + PRINT_END, tagged + 9);
-    ST64(c.sp + RECT_END, tagged + 9);
-    assert(read(&c, tagged) == 0xfe91);
-    assert(read(&c, tagged + 1) == 14);
-    assert(read(&c, tagged + 6) == 0xfefc);
-    assert(read(&c, tagged + 7) == 0x200b);
-    assert(read(&c, tagged + 8) == 0x200b);
-    assert(read(&c, tagged + 9) == 0);
-    assert(read(&c, tagged + 8, RECT_READER) == 0xfe8d);
+    // Letters join across every control code
+    for (std::vector<u16> tag : {std::vector<u16>{1, 10}, {2, 0x628}, {3, '1', '5', '0'}, {4, 1, 1, 0x628},
+                                 {15, '-', '0', '4', '0'}, {1, 3, 2, 5, 3, '0', '9', '0'}}) {
+        std::vector<u16> text = {0x628};
+        text.insert(text.end(), tag.begin(), tag.end());
+        size_t at = text.size();
+        text.insert(text.end(), {0x644, 0x64e, 0x627, 0});
+        ST64(c.sp + PRINT_END, text.data() + at + 3);
+        ST64(c.sp + RECT_END, text.data() + at + 3);
+        for (auto reader : {PRINT_READER, RECT_READER}) {
+            assert(read(&c, text.data(), reader) == 0xfe91);
+            for (size_t i = 1; i < at; i += 1 + tag_payload(&text[i])) assert(read(&c, &text[i], reader) == text[i]);
+            assert(read(&c, &text[at], reader) == 0xfefc);
+            assert(read(&c, &text[at + 1], reader) == 0x200b);
+            assert(read(&c, &text[at + 2], reader) == 0x200b);
+            assert(read(&c, &text[at + 3], reader) == 0);
+        }
+        assert(read(&c, &text[at + 2], RECT_READER) == 0xfe8d);
+    }
 
     for (auto site : {OTHER(ARABIC_REGISTER_SITE), OTHER(ARABIC_REGISTER_UTF8_SITE), OTHER(ARABIC_BULK_SITE)}) {
         // The result says "new" for the letter or any of its forms (first, middle and last request here)
@@ -222,6 +248,14 @@ int main() {
     assert(passes == 2 && buf.count == 5);
     assert(attrs[0].x == 4 && attrs[1].x == 3 && attrs[2].y > attrs[1].y);
     assert(wrap[2] == ' ');
+    // What belongs to a control code is neither a break nor a place for one, and doesn't count as text
+    const u16 tags[] = {0x628, 0x628, ' ', 1, 10, 0x628, 1, ' ', 0x628, 15, '0', ' ', '.', '0', 0x628, 0};
+    draw(tags, 15, 5);
+    assert(passes == 2 && buf.count == 5);
+    assert(attrs[1].y == attrs[0].y && attrs[2].y > attrs[1].y && attrs[3].y == attrs[2].y && attrs[4].y == attrs[2].y);
+    assert(!looks_like_prose(tags, 15));
+    const u16 words[] = {0x628, ' ', 1, 2, 0x628, ' ', 1, 1, 0x628, ' ', 2, 2, 0x628, ' ', 0x628, 0};
+    assert(looks_like_prose(words, 15) && !looks_like_prose(words, 14));
     const u16 plain[] = {'a','b','c',0};
     draw(plain, 3, kNoLimit);
     assert(passes == 1 && attrs[0].x == 0 && attrs[2].x == 2);

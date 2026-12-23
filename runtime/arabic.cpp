@@ -177,15 +177,15 @@ static const float kMargin = 1.0f;  // keeps wrapped lines clear of the engine's
 static inline bool in_string(const u16* p, const u16* s, s32 len) { return p && p >= s && p < s + len; }
 
 // Text between two glyphs of the string: the last space after any newline,
-// and whether a newline or tag lies there.
-static const u16* gap_scan(const u16* a, const u16* b, bool* marked) {
+// and whether a newline lies there.
+static const u16* gap_scan(const u16* a, const u16* b, bool* newline) {
     const u16* space = 0;
-    for (const u16* p = a + 1; p < b; ++p) {
+    for (const u16* p = a + 1; p < b;) {
         u32 c = *p;
+        if (is_tag(c)) { p = after_tag(p, b); continue; }
         if (c == ' ') space = p;
-        else if (c == '\n') { *marked = true; space = 0; }
-        else if (c == 0x0E) { *marked = true; if (p + 3 >= b) break; p += 3 + (p[3] >> 1); }
-        else if (c == 0x0F) { *marked = true; p += 2; }
+        else if (c == '\n') { *newline = true; space = 0; }
+        ++p;
     }
     return space;
 }
@@ -265,15 +265,15 @@ static bool plan_wrap(ThreadLog* L, const Writer* w, const u16* str, s32 len, s3
     for (int k = 0; k < n; ++k) {
         const Glyph& g = L->g[k];
         bool own = in_string(g.at, str, len);
-        bool marked = false;
-        const u16* space = (own && prev_at && g.at > prev_at) ? gap_scan(prev_at, g.at, &marked) : 0;
+        bool newline = false;
+        const u16* space = (own && prev_at && g.at > prev_at) ? gap_scan(prev_at, g.at, &newline) : 0;
         if (k == 0) {
             run[k] = 0.0f;
         } else {
             const Glyph& p = L->g[k - 1];
             if (same_line(g.y, p.y, tol)) {
                 run[k] = run[k - 1] + (g.x0 - p.x0);
-            } else if (engine_breaks && own && prev_at && !marked) {
+            } else if (engine_breaks && own && prev_at && !newline) {
                 run[k] = run[k - 1] + (p.x1 - p.x0) + w->char_space;
             } else {                    // the text's own line break
                 run[k] = 0.0f;
@@ -472,10 +472,10 @@ static bool looks_like_prose(const u16* s, u32 len) {
     u32 words = 0;
     bool in_word = false;
     u32 last = 0, before_last = 0, third = 0;
-    for (u32 i = 0; i < len && s[i]; ++i) {
-        u32 c = s[i];
-        if (c == 0x0E) { if (i + 3 >= len) break; i += 3 + (s[i + 3] >> 1); continue; }
-        if (c == 0x0F) { i += 2; continue; }
+    for (const u16 *p = s, *end = s + len; p < end && *p;) {
+        u32 c = *p;
+        if (is_tag(c)) { p = after_tag(p, end); continue; }
+        ++p;
         bool space = c == ' ' || c == '\n' || c == 0x3000;
         if (!space && c >= 0x20) {
             if (!in_word) ++words;
