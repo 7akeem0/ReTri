@@ -194,6 +194,13 @@ int main(void) {
     SavesInfo info;
     static uint8_t m[MAIN_SIZE], meta[META_SIZE];
     saves_app_version("v-test");
+    // a zone far from UTC, so the backups' UTC names differ from local time here as on a player's machine
+#ifdef _WIN32
+    _putenv("TZ=JST-9");
+#else
+    setenv("TZ", "JST-9", 1);
+#endif
+    tzset();
     clean();
 
     // nothing here yet
@@ -400,7 +407,10 @@ int main(void) {
         make_folder("save/save_0.import/slot01/file05", 90, 0, 0);
         write_bytes("save/save_0.import/slot01/file05/main.bin", "old", 3, 0);
         chmod("save/save_0.import/slot01/file05", 0500);
+        int backups = count_files("backups");
+        err[0] = 0;
         CHECK(!saves_import("out.zip", err, sizeof err) && *err);
+        CHECK(count_files("backups") == backups);  // (stopped before the backup: no older one pushed out)
         CHECK(meta_tag("save/save_0") == 50 && tag_of("save/save_0", 1, 1) == 61 && !exists("save/save_0/slot01/file05"));
         chmod("save/save_0.import/slot01/file05", 0755);
         saves_recover();

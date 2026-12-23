@@ -290,23 +290,29 @@ static bool scan_disk(Src *s, const char *rel, int depth, long long *bytes) {
     }
     struct dirent *e;
     bool ok = true;
-    while (ok && (e = readdir(dir))) {
+    while (ok) {
+        errno = 0;  // (a listing cut short ends as one that is done, but with errno set; MinGW's first readdir
+                    //  reports a folder it can't list that way too)
+        if (!(e = readdir(dir))) {
+            if (errno) LOG("[saves] %s can't be listed (errno %d)\n", d, errno), ok = false;
+            break;
+        }
         if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
         char r[600], p[2000];
         if (*rel) snprintf(r, sizeof r, "%s/%s", rel, e->d_name);
         else snprintf(r, sizeof r, "%s", e->d_name);
         snprintf(p, sizeof p, "%s/%s", s->dir, r);
+        if (!part_ok(e->d_name, strlen(e->d_name))) {
+            size_t k = strlen(e->d_name);
+            if (!(k > 8 && !strcmp(e->d_name + k - 8, ".pending"))) LOG("[saves] %s left out (its name)\n", p);
+            continue;
+        }
         struct stat st;
         if (stat(p, &st) != 0) {
             if (errno == ENOENT) continue;  // (gone since the folder was listed)
             LOG("[saves] %s can't be read (errno %d)\n", p, errno);
             ok = false;
             break;
-        }
-        if (!part_ok(e->d_name, strlen(e->d_name))) {
-            size_t k = strlen(e->d_name);
-            if (!(k > 8 && !strcmp(e->d_name + k - 8, ".pending"))) LOG("[saves] %s left out (its name)\n", p);
-            continue;
         }
         if (S_ISDIR(st.st_mode)) {
             if (depth + 1 < MAX_DEPTH) ok = scan_disk(s, r, depth + 1, bytes);
@@ -680,6 +686,15 @@ bool saves_import(const char *path, char *err, size_t n) {
     SavesInfo info;
     if (!src_open(&s, path, err, n)) return false;
     if (!inspect(&s, &info, false, err, n)) { src_close(&s); return false; }
+    // a cut-off import's folder that can't be removed would mix into the new saves: stop before the backup, so tries
+    // that can only fail never push older backups out
+    const char *stage = SAVE_DIR STAGE_SUFFIX, *aside = SAVE_DIR ASIDE_SUFFIX;
+    if (!remove_tree(stage) || is_dir(stage)) {
+        LOG("[saves] %s can't be removed\n", stage);
+        src_close(&s);
+        say(err, n, LN("Couldn't write a save. Nothing was changed."));
+        return false;
+    }
     char made[200] = "";
     if (!backup(made, sizeof made)) {
         src_close(&s);
@@ -689,11 +704,10 @@ bool saves_import(const char *path, char *err, size_t n) {
     if (*made) LOG("[saves] backed up the saves being replaced: %s\n", made);
     // the new save folder next to the old one: every file read again (the file may have changed since it was
     // inspected: a save that doesn't check out now stops the import), written in full and flushed
-    const char *stage = SAVE_DIR STAGE_SUFFIX, *aside = SAVE_DIR ASIDE_SUFFIX;
     mkdirs(SAVE_PARENT);
-    bool ok = remove_tree(stage) && !is_dir(stage);  // (a leftover that can't be removed would mix into the new saves)
-    if (ok) mkdirs(stage), ok = is_dir(stage);
-    if (!ok) LOG("[saves] %s can't be cleared or made\n", stage), say(err, n, LN("Couldn't write a save. Nothing was changed."));
+    mkdirs(stage);
+    bool ok = is_dir(stage);
+    if (!ok) LOG("[saves] %s can't be made\n", stage), say(err, n, LN("Couldn't write a save. Nothing was changed."));
     for (int i = 0; ok && i < s.n; i++) {
         const SrcFile *f = &s.f[i];
         size_t sz = 0;
@@ -730,7 +744,8 @@ bool saves_import(const char *path, char *err, size_t n) {
     if (ok) sync_dir(SAVE_PARENT);
     if (ok) CUT();
     if (ok && !(ok = rename_dir(stage, SAVE_DIR))) {
-        if (had) rename_dir(aside, SAVE_DIR);
+        // the old folder back; failing that, saves_finish_dir tries again, and every later mount does too
+        if (had && !rename_dir(aside, SAVE_DIR)) saves_finish_dir(SAVE_DIR);
         say(err, n, LN("Couldn't write a save. Nothing was changed."));
     }
     sync_dir(SAVE_PARENT);
