@@ -28,7 +28,7 @@ That creates `ReTri-<version>-linux-x64.AppImage.home` next to it (making that f
 the data goes in its `.local/share/retri`.
 
 ### App menu entry
-The first start screen offers to add ReTri to the desktop's app menu (asked once; Settings > Prelaunch > App menu
+The first start screen offers to add ReTri to the desktop's app menu (asked once; Settings > System > App menu
 adds or removes it later). It writes two files and nothing else: `$XDG_DATA_HOME/applications/eowrecomp.desktop`
 (the AppImage's own entry, running the AppImage by its full path) and
 `$XDG_DATA_HOME/icons/hicolor/scalable/apps/eowrecomp.svg` (`~/.local/share/...` by default). Each start from the
