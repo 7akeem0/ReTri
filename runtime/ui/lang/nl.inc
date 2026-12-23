@@ -752,6 +752,10 @@
 {"Holding 30 fps", "Vast op 30 fps"},
 {"Game", "Spel"},
 {"Render", "Render"},
+// runtime/ui/mobile/touch_controls.mm
+{"Equip", "Uitrusten"},
+{"Tap a file to play", "Tik op een opslagbestand om te spelen"},
+{"Tap to start", "Tik om te starten"},
 // runtime/ui/option_rows.mm
 {"Needs %s set to %s.", "Vereist ‘%s’ op ‘%s’."},
 {"Needs %s.", "Vereist ‘%s’."},
@@ -2266,3 +2270,14 @@
 {"Here now", "Hier nu"},
 {"A save folder from elsewhere.", "Een opslagmap van elders."},
 {"These saves replace all of yours, both Files. A backup goes to the backups folder.", "Deze opgeslagen spellen vervangen al de jouwe, beide bestanden. Een kopie gaat naar de map backups."},
+// runtime/ui/launcher.mm: the app menu entry (Linux AppImage)
+{"Add ReTri to your app menu?", "ReTri aan het appmenu toevoegen?"},
+{"Add", "Toevoegen"},
+{"Not now", "Nu niet"},
+{"Couldn't add ReTri to the app menu.", "Kon ReTri niet aan het appmenu toevoegen."},
+{"Couldn't remove ReTri from the app menu.", "Kon ReTri niet uit het appmenu verwijderen."},
+{"App menu", "Appmenu"},
+{"Add to app menu", "Aan appmenu toevoegen"},
+{"Puts ReTri and its icon in your desktop's app menu.", "Zet ReTri en het pictogram in het appmenu van je bureaublad."},
+{"Remove from app menu", "Uit appmenu verwijderen"},
+{"Takes ReTri out of your desktop's app menu. The AppImage stays where it is.", "Haalt ReTri uit het appmenu van je bureaublad. De AppImage blijft waar hij is."},

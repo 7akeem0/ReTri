@@ -752,6 +752,10 @@
 {"Holding 30 fps", "Fijo a 30 fps"},
 {"Game", "Juego"},
 {"Render", "Render"},
+// runtime/ui/mobile/touch_controls.mm
+{"Equip", "Equipar"},
+{"Tap a file to play", "Toca una partida para jugar"},
+{"Tap to start", "Toca para empezar"},
 // runtime/ui/option_rows.mm
 {"Needs %s set to %s.", "Requiere «%s» en «%s»."},
 {"Needs %s.", "Requiere «%s»."},
@@ -2266,3 +2270,14 @@
 {"Here now", "Aquí ahora"},
 {"A save folder from elsewhere.", "Una carpeta de guardado de otro sitio."},
 {"These saves replace all of yours, both Files. A backup goes to the backups folder.", "Estas partidas reemplazan todas las tuyas, los dos archivos. Una copia va a la carpeta backups."},
+// runtime/ui/launcher.mm: the app menu entry (Linux AppImage)
+{"Add ReTri to your app menu?", "¿Añadir ReTri al menú de aplicaciones?"},
+{"Add", "Añadir"},
+{"Not now", "Ahora no"},
+{"Couldn't add ReTri to the app menu.", "No se pudo añadir ReTri al menú de aplicaciones."},
+{"Couldn't remove ReTri from the app menu.", "No se pudo quitar ReTri del menú de aplicaciones."},
+{"App menu", "Menú de aplicaciones"},
+{"Add to app menu", "Añadir al menú de aplicaciones"},
+{"Puts ReTri and its icon in your desktop's app menu.", "Pone ReTri y su icono en el menú de aplicaciones de tu escritorio."},
+{"Remove from app menu", "Quitar del menú de aplicaciones"},
+{"Takes ReTri out of your desktop's app menu. The AppImage stays where it is.", "Quita ReTri del menú de aplicaciones de tu escritorio. El AppImage se queda donde está."},

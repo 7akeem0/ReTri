@@ -752,6 +752,10 @@
 {"Holding 30 fps", "保持 30 fps"},
 {"Game", "遊戲"},
 {"Render", "渲染"},
+// runtime/ui/mobile/touch_controls.mm
+{"Equip", "裝備"},
+{"Tap a file to play", "點擊存檔開始遊戲"},
+{"Tap to start", "點擊開始"},
 // runtime/ui/option_rows.mm
 {"Needs %s set to %s.", "需要將「%s」設為「%s」。"},
 {"Needs %s.", "需要開啟「%s」。"},
@@ -2266,3 +2270,14 @@
 {"Here now", "目前"},
 {"A save folder from elsewhere.", "來自別處的存檔資料夾。"},
 {"These saves replace all of yours, both Files. A backup goes to the backups folder.", "這些存檔將取代你的全部存檔（兩個檔案）。備份會存到 backups 資料夾。"},
+// runtime/ui/launcher.mm: the app menu entry (Linux AppImage)
+{"Add ReTri to your app menu?", "將 ReTri 加入應用程式選單？"},
+{"Add", "加入"},
+{"Not now", "暫不"},
+{"Couldn't add ReTri to the app menu.", "無法將 ReTri 加入應用程式選單。"},
+{"Couldn't remove ReTri from the app menu.", "無法從應用程式選單移除 ReTri。"},
+{"App menu", "應用程式選單"},
+{"Add to app menu", "加入應用程式選單"},
+{"Puts ReTri and its icon in your desktop's app menu.", "將 ReTri 及其圖示加入桌面的應用程式選單。"},
+{"Remove from app menu", "從應用程式選單移除"},
+{"Takes ReTri out of your desktop's app menu. The AppImage stays where it is.", "將 ReTri 從桌面的應用程式選單移除。AppImage 本身保留在原處。"},

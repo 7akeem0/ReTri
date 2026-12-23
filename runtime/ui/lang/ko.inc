@@ -752,6 +752,10 @@
 {"Holding 30 fps", "30 fps 유지 중"},
 {"Game", "게임"},
 {"Render", "렌더"},
+// runtime/ui/mobile/touch_controls.mm
+{"Equip", "장착"},
+{"Tap a file to play", "세이브 데이터를 탭하여 플레이"},
+{"Tap to start", "탭하여 시작"},
 // runtime/ui/option_rows.mm
 {"Needs %s set to %s.", "'%s'을(를) '%s'(으)로 설정해야 합니다."},
 {"Needs %s.", "'%s' 설정이 필요합니다."},
@@ -2266,3 +2270,14 @@
 {"Here now", "지금 여기"},
 {"A save folder from elsewhere.", "다른 곳의 저장 폴더입니다."},
 {"These saves replace all of yours, both Files. A backup goes to the backups folder.", "이 저장 데이터가 파일 1, 파일 2 모두를 바꿉니다. 백업은 backups 폴더에 저장됩니다."},
+// runtime/ui/launcher.mm: the app menu entry (Linux AppImage)
+{"Add ReTri to your app menu?", "ReTri를 앱 메뉴에 추가할까요?"},
+{"Add", "추가"},
+{"Not now", "나중에"},
+{"Couldn't add ReTri to the app menu.", "ReTri를 앱 메뉴에 추가하지 못했습니다."},
+{"Couldn't remove ReTri from the app menu.", "ReTri를 앱 메뉴에서 제거하지 못했습니다."},
+{"App menu", "앱 메뉴"},
+{"Add to app menu", "앱 메뉴에 추가"},
+{"Puts ReTri and its icon in your desktop's app menu.", "ReTri와 아이콘을 데스크톱의 앱 메뉴에 추가합니다."},
+{"Remove from app menu", "앱 메뉴에서 제거"},
+{"Takes ReTri out of your desktop's app menu. The AppImage stays where it is.", "데스크톱의 앱 메뉴에서 ReTri를 제거합니다. AppImage는 그대로 남습니다."},
