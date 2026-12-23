@@ -412,6 +412,8 @@ inline u32 read_shaped(ReaderState& st, const u16* p, const u16* end, u32 c) {
 
 enum Bidi : u8 { L, R, AL, EN, ES, ET, AN, CS, NSM, BN, B, S, WS, ON };
 
+inline bool is_icon(u32 c) { return c >= 0xE000 && c <= 0xF8FF; }  // private use: the game's icon fonts
+
 inline Bidi bidi_class(u32 c) {
     if (c >= 'A' && c <= 'Z') return L;
     if (c >= 'a' && c <= 'z') return L;
@@ -455,7 +457,7 @@ inline Bidi bidi_class(u32 c) {
     if (c == 0x2212) return ES;
     if (c >= 0x3040 && c <= 0x9FFF) return L;   // kana, CJK
     if (c >= 0xAC00 && c <= 0xD7A3) return L;   // Hangul
-    if (c >= 0xE000 && c <= 0xF8FF) return L;   // game icons: adjacent icons keep their order
+    if (is_icon(c)) return L;                   // adjacent icons keep their order
     if (c >= 0xFB1D && c <= 0xFB4F) return R;
     if (c >= 0xFB50 && c <= 0xFDFF) return AL;
     if (c >= 0xFE70 && c <= 0xFEFE) return AL;

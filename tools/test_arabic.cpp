@@ -261,6 +261,12 @@ int main() {
     draw(plain, 3, kNoLimit);
     assert(passes == 1 && attrs[0].x == 0 && attrs[2].x == 2);
 
+    // An icon at the start leaves the line right to left: "A+B" at its right end, then the letters
+    const u16 icons[] = {2, 5, 0xe0e0, '+', 0xe0e1, 2, 1, 0x628, 0x628, 0};
+    draw(icons, 9, kNoLimit);
+    assert(buf.count == 5 && attrs[0].x == 2 && attrs[1].x == 3 && attrs[2].x == 4);
+    assert(attrs[3].x == 1 && attrs[4].x == 0);
+
     // A short line after prose stays at the right edge of its box, but not in a new box at the same address
     const u16 name[] = {0x628, 0x628, 0};
     draw(name, 2, kNoLimit);

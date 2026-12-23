@@ -327,11 +327,11 @@ static void reorder(ThreadLog* L, DispBuf* buf, const u16* str, s32 len) {
     if (str) for (int i = 0; i < n; ++i) if (!in_string(L->g[i].at, str, len)) codes[i] = 'A';
     for (int i = 0; i < n; ++i) if (is_rtl_char(codes[i])) { L->has_rtl = 1; break; }
     if (!L->has_rtl) return;
-    // Paragraph direction: first strong character of the string's own glyphs (button icons and inserted
-    // names printed through nested calls come from other strings and must not decide it).
+    // Paragraph direction: first strong character of the string's own glyphs. Button icons don't decide it, whether
+    // they are characters of the string or, like inserted names, printed through nested calls from other strings.
     int para = -1;
     for (int i = 0; i < n && para < 0; ++i) {
-        if (str && !in_string(L->g[i].at, str, len)) continue;
+        if (is_icon(codes[i]) || (str && !in_string(L->g[i].at, str, len))) continue;
         Bidi b = bidi_class(codes[i]);
         if (b == rtl::L) para = 0;
         else if (b == rtl::R || b == rtl::AL) para = 1;
