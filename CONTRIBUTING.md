@@ -123,6 +123,8 @@ None of these need game files unless they say so. CI runs most of them on every 
 - `python3 tools/test_game_file_links.py`: setup and Delete game files never change the player's files through the
   data folder's links. `tools/test_game_files_read_only.sh <game files>` runs setup, play and delete under a guard
   that reports any write to those files (macOS, Linux; needs game files).
+- `python3 tools/test_sharp_text.py`: the glyphs drawn at twice the size for a large window, with whole and damaged
+  fonts, and which UI textures count as a pane's own.
 - `python3 tools/test_gen_cpp.py build/lasgen <extracted folder> --game eow`: the C++ generator against the Python
   one (needs game files).
 - `python3 tools/test_game_addresses.py`: the address tables of every game version and the patch output (with

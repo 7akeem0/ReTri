@@ -32,6 +32,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   the keys.
 - When the game image is upscaled to the window, the HUD, text and menus are drawn at the
   window's resolution, so they stay sharp.
+- Text is sharp on screens larger than 1080p, in every language: names, notices and lists at the
+  screen's resolution, and from about 1600 lines on (such as 4K) all letters, drawn at twice the size (port of
+  LAS Recomp, peiikai/LASRecomp#1098).
 - Game code build: the slowest files compile first, so a first build takes about a quarter less time.
 - Shaders whose pixels stop early take their texture detail level from the pixels still drawn beside them, so a
   decal's edge can't pick a far, blurry texture level and draw a thin outline (from LAS Recomp).
