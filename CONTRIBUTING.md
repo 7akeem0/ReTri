@@ -137,6 +137,8 @@ None of these need game files unless they say so. CI runs most of them on every 
   runtime/nvn/tegra.c -o build/test-avx512 && build/test-avx512` (on a CPU without AVX-512 only the plain ones run).
 - Linux soft page write tracking: `clang -O2 -pthread tools/test_soft_tracking.c -o build/test-soft-tracking &&
   build/test-soft-tracking` (needs 4K pages: Linux, or macOS with `-arch x86_64`).
+- `python3 tools/test_arabic.py`: the Arabic shaping and right-to-left layout hooks, off and on, and the checks on
+  Arabic text and its font.
 - Windows: `python tools/test_windows_processes.py` (helper processes and crash exit codes).
 - Shaders: `tools/test_translate.sh` and `tools/test_vk_pipelines.sh` ([docs/BUILD-windows.md](docs/BUILD-windows.md)).
 
