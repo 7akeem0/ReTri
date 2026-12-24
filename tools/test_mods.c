@@ -142,6 +142,16 @@ int main(void) {
           mods_at(b)->over);
     CHECK(mods_at(a)->shadowed == 0 && !strcmp(mods_at(a)->over, "b"), "a over b: %d '%s'", mods_at(a)->shadowed,
           mods_at(a)->over);
+    // a file that two mods above have too counts once (it said "2 of its files" for a mod of one file)
+    put("mods/e/romfs/region_common/x/1.bin", "e1");
+    mods_scan();
+    CHECK(find("e") >= 0 && mods_at(find("e"))->files == 1 && mods_at(find("e"))->shadowed == 1 &&
+          !strcmp(mods_at(find("e"))->over, "a, b"), "e under a and b: %d '%s'", mods_at(find("e"))->shadowed,
+          mods_at(find("e"))->over);
+    unlink("mods/e/romfs/region_common/x/1.bin"), rmdir("mods/e/romfs/region_common/x"), rmdir("mods/e/romfs/region_common"),
+        rmdir("mods/e/romfs"), rmdir("mods/e");
+    mods_scan();
+    CHECK(find("e") < 0 && mods_count() == 4, "e gone: %d", mods_count());
 
     // the game's files: a's 1.bin (higher up), a's 2.bin; not c's (another game version)
     char host[1400];

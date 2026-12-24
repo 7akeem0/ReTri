@@ -388,12 +388,18 @@ static void find_overlaps(void) {
         Mod *m = &g_mods[i];
         m->files = files[i].n;
         if (!m->on || !mods_game_ok(m)) continue;
+        // (a file counts once however many mods above it have it too: three mods with one file said "2 of its files")
+        for (int k = 0; k < files[i].n; k++)
+            for (int j = 0; j < i; j++)
+                if (g_mods[j].on && mods_game_ok(&g_mods[j]) && names_has(&files[j], files[i].v[k])) {
+                    m->shadowed++;
+                    break;
+                }
         for (int j = 0; j < g_nmods; j++) {
             if (j == i || !g_mods[j].on || !mods_game_ok(&g_mods[j]) || !files[j].n) continue;
             int both = 0;
-            for (int k = 0; k < files[i].n; k++) both += names_has(&files[j], files[i].v[k]);
+            for (int k = 0; k < files[i].n && !both; k++) both += names_has(&files[j], files[i].v[k]);
             if (!both) continue;
-            if (j < i) m->shadowed += both;
             size_t l = strlen(m->over);
             if (l + 2 + strlen(g_mods[j].name) < sizeof m->over)
                 snprintf(m->over + l, sizeof m->over - l, "%s%s", l ? ", " : "", g_mods[j].name);
