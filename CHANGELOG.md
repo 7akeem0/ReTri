@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Mods (#263): a Mods page on the start screen. Add a mod as a .zip (macOS, Windows, Linux) or put its folder in
+  `mods` in the data folder, then turn it on or off, change the order or remove it. A mod's `romfs` replaces or adds
+  game files when the game starts; mods made for Switch emulators work as they are. See docs/mods.md.
 - Settings > Language: English (UK). The game shows dates day first, as on a British console; the old English is
   now English (US). Auto picks English (UK) for British, Irish, Australian and New Zealand English.
 - Controller pop-up: a small notice in the top right corner when a controller connects or disconnects, on the start
