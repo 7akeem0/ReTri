@@ -118,6 +118,8 @@ None of these need game files unless they say so. CI runs most of them on every 
   resume.
 - `python3 tools/test_cli.py`: the command line for launchers (needs `build/eowrecomp`).
 - `python3 tools/test_data_move.py`: moving the data folder.
+- `python3 tools/test_mods.py`: the mods list (`runtime/mods.c`): the order file, overlaps, game versions, emulator
+  folder layouts, links, FIFOs and oversized mod.json, and zip import, without game data.
 - `python3 tools/test_saves.py`: saves files (`runtime/saves.c`): export, import with backups, damaged saves,
   unsafe names, emulator save folders and imports cut off at every step, without game data.
 - `python3 tools/test_game_file_links.py`: setup and Delete game files never change the player's files through the
