@@ -463,8 +463,8 @@ void renderer_texture_gone(void *nvn_tex, void *mtl_tex);  // renderer.m
 static void tex_kinds(const NvnTexture *t, TexBackend *b) {
     b->pane = tex_pane(t);
     b->scalable = b->pane || tex_scalable(t);
-    b->shadow = tex_shadow(t);
-    b->rift_map = !b->shadow && tex_rift_map(t);
+    b->shadow = !b->pane && tex_shadow(t);
+    b->rift_map = !b->pane && !b->shadow && tex_rift_map(t);
     b->ao = b->scalable && !b->shadow && !b->rift_map && !b->pane && tex_ao(t);
     b->two_d = b->scalable && !b->shadow && !b->rift_map && !b->ao && !b->pane && tex_2d(t);
     b->glyphs = !b->scalable && tex_glyphs(t);

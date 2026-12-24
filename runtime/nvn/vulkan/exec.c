@@ -3145,10 +3145,16 @@ static TexBackend *snapshot_image(NvnTexture *t, TexBackend *src) {
     return &s->copy;
 }
 
+static bool pane_small_taken(const TexBackend *d) {  // (the copy of another pane that the same draw reads)
+    for (int k = 0; k < nfeedback; k++) if (feedback_snap[k] == d) return true;
+    return false;
+}
+
 // Sharp text: a copy of a pane's own texture (textures.c tex_pane) at the size the game gave it, a texel per layout
 // unit, for the blur of the pane's shadow. The blur takes a sample every two of those texels, between them, so that
 // linear filtering reads both; in the enlarged texture it skipped texels, which left stripes in the shadow. Scaled down
-// by two at most at a time, for the same reason. Made for each such draw; panes of one size share the images.
+// by two at most at a time, for the same reason. Made for each such draw; panes of one size share the images, apart from
+// two that one draw reads.
 static TexBackend *pane_small(NvnTexture *t, TexBackend *src) {
     static TexBackend img[64];  // (the system menu's lines: 28 sizes on a page)
     static int nimg;
@@ -3158,8 +3164,9 @@ static TexBackend *pane_small(NvnTexture *t, TexBackend *src) {
         uint32_t h = src->height >= 4 * t->height ? src->height / 2 : src->height > 2 * t->height ? 2 * t->height : t->height;
         TexBackend *d = NULL;
         for (int i = 0; i < 64 && !d; i++)
-            if (img[i].image && img[i].width == w && img[i].height == h && img[i].format == src->format) d = &img[i];
-        if (!d) d = &img[nimg++ & 63];
+            if (img[i].image && img[i].width == w && img[i].height == h && img[i].format == src->format &&
+                !pane_small_taken(&img[i])) d = &img[i];
+        while (!d) { d = &img[nimg++ & 63]; if (pane_small_taken(d)) d = NULL; }
         copy_image(d, src, w, h, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         VkImageBlit bl = {.srcSubresource = {src->aspect, 0, 0, 1}, .srcOffsets = {{0, 0, 0}, {(int)src->width, (int)src->height, 1}},
                           .dstSubresource = {src->aspect, 0, 0, 1}, .dstOffsets = {{0, 0, 0}, {(int)w, (int)h, 1}}};
@@ -3405,6 +3412,7 @@ static void resolve_feedback(Prog *pr) {
                 vk_end_pass();
                 TexBackend *d = pane_small(t, t->backend);
                 feedback_tex[nfeedback] = t;
+                feedback_snap[nfeedback] = d;
                 feedback_view[nfeedback++] = vk_image_view(d, VK_IMAGE_VIEW_TYPE_2D, d->format, 0, 1, 0, 1, id, d->aspect);
                 st.rt_dirty = true;
                 continue;
