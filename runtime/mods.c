@@ -367,6 +367,10 @@ static void write_order(void) {
 
 void mods_set_game(const char *release) { snprintf(g_game, sizeof g_game, "%s", release ? release : ""); }
 
+// a mod the game gets files from when it's on: its mod.json read (one that couldn't be - locked, too big, broken - may
+// name game versions it isn't for: it's never loaded) and made for this game version
+bool mods_usable(const Mod *m) { return !m->bad_json && mods_game_ok(m); }
+
 bool mods_game_ok(const Mod *m) {
     if (!m->games[0] || !g_game[0]) return true;
     // ("1.0.1, 1.1.0": each entry against the release, whole words only - "1.0.1" isn't "1.0.10")
@@ -387,16 +391,16 @@ static void find_overlaps(void) {
     for (int i = 0; i < g_nmods; i++) {
         Mod *m = &g_mods[i];
         m->files = files[i].n;
-        if (!m->on || !mods_game_ok(m)) continue;
+        if (!m->on || !mods_usable(m)) continue;
         // (a file counts once however many mods above it have it too: three mods with one file said "2 of its files")
         for (int k = 0; k < files[i].n; k++)
             for (int j = 0; j < i; j++)
-                if (g_mods[j].on && mods_game_ok(&g_mods[j]) && names_has(&files[j], files[i].v[k])) {
+                if (g_mods[j].on && mods_usable(&g_mods[j]) && names_has(&files[j], files[i].v[k])) {
                     m->shadowed++;
                     break;
                 }
         for (int j = 0; j < g_nmods; j++) {
-            if (j == i || !g_mods[j].on || !mods_game_ok(&g_mods[j]) || !files[j].n) continue;
+            if (j == i || !g_mods[j].on || !mods_usable(&g_mods[j]) || !files[j].n) continue;
             int both = 0;
             for (int k = 0; k < files[i].n && !both; k++) both += names_has(&files[j], files[i].v[k]);
             if (!both) continue;
@@ -709,6 +713,10 @@ void mods_mount(void) {
     for (int i = 0; i < g_nmods; i++) {
         const Mod *m = &g_mods[i];
         if (!m->on) continue;
+        if (m->bad_json) {
+            LOG("[mods] %s: its mod.json couldn't be read: not loaded\n", m->name);
+            continue;
+        }
         if (!mods_game_ok(m)) {
             LOG("[mods] %s: made for game %s, this is %s: not loaded\n", m->name, m->games, g_game);
             continue;

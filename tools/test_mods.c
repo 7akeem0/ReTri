@@ -353,13 +353,21 @@ int main(void) {
     put("mods/zj/romfs/region_common/z.bin", "z");
     CHECK(symlink("/dev/zero", "mods/zj/mod.json") == 0, "zero link made");
     mods_scan();
-    put("mods/pj/romfs/region_common/p.bin", "p");
+    put("mods/pj/romfs/region_common/pj_only.bin", "p");
     put("mods/pj/mod.json", "{\"game\": [\"9.9.9\"]}");
     chmod("mods/pj/mod.json", 0);  // (there but not opened: refused, not taken as no mod.json)
     mods_scan();
     CHECK(find("fj") >= 0 && find("zj") >= 0 && mods_at(find("fj"))->bad_json && mods_at(find("zj"))->bad_json,
           "unsafe mod.json files passed over");
     CHECK(find("pj") >= 0 && (mods_at(find("pj"))->bad_json || getuid() == 0), "an unreadable mod.json said so");
+    {  // ...and its mod isn't loaded: its mod.json may name game versions it isn't for (this one: 9.9.9)
+        char h[1400];
+        mods_set_game("1.0.0");
+        mods_mount();
+        CHECK(!mods_usable(mods_at(find("pj"))) || getuid() == 0, "pj not usable");
+        CHECK(!mods_romfs_file("region_common/pj_only.bin", h, sizeof h) || getuid() == 0, "pj not mounted: %s", h);
+        mods_unmount();
+    }
     chmod("mods/pj/mod.json", 0644);
     unlink("mods/fj/mod.json"), unlink("mods/zj/mod.json");
     mods_remove(find("fj")), mods_remove(find("zj")), mods_remove(find("pj"));
@@ -376,6 +384,12 @@ int main(void) {
     mods_scan();
     CHECK(find("bj") >= 0 && mods_at(find("bj"))->bad_json && mods_at(find("bj"))->files == 1, "a 2 MB mod.json");
     CHECK(find("dj") >= 0 && mods_at(find("dj"))->bad_json && mods_at(find("dj"))->files == 1, "a mod.json folder");
+    {
+        char h[1400];
+        mods_mount();
+        CHECK(!mods_romfs_file("region_common/b.bin", h, sizeof h), "a 2 MB mod.json's mod isn't mounted");
+        mods_unmount();
+    }
     mods_remove(find("bj")), mods_remove(find("dj"));
 
     // remove
