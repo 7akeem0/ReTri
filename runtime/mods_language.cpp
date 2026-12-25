@@ -53,12 +53,17 @@ bool msbt_strings(const std::string &d, std::vector<std::string> &out) {
         std::string raw = d.substr(txt + a, b - a);
         if (enc == 0) { out.push_back(std::move(raw)); continue; }
         std::string s;  // (UTF-16: the same text in UTF-8, tags as single bytes)
-        auto w = [&](size_t k) -> uint32_t { return k + 2 <= raw.size() ? (uint8_t)raw[k] | (uint8_t)raw[k + 1] << 8 : 0; };
+        auto w = [&](size_t k) -> uint32_t {
+            return k + 2 <= raw.size() ? (uint8_t)raw[k] | (uint8_t)raw[k + 1] << 8 : 0;
+        };
         auto put = [&](uint32_t c) {
             if (c < 0x80) s += (char)c;
             else if (c < 0x800) s += (char)(0xC0 | c >> 6), s += (char)(0x80 | (c & 0x3F));
-            else if (c < 0x10000) s += (char)(0xE0 | c >> 12), s += (char)(0x80 | (c >> 6 & 0x3F)), s += (char)(0x80 | (c & 0x3F));
-            else s += (char)(0xF0 | c >> 18), s += (char)(0x80 | (c >> 12 & 0x3F)), s += (char)(0x80 | (c >> 6 & 0x3F)), s += (char)(0x80 | (c & 0x3F));
+            else if (c < 0x10000)
+                s += (char)(0xE0 | c >> 12), s += (char)(0x80 | (c >> 6 & 0x3F)), s += (char)(0x80 | (c & 0x3F));
+            else
+                s += (char)(0xF0 | c >> 18), s += (char)(0x80 | (c >> 12 & 0x3F)), s += (char)(0x80 | (c >> 6 & 0x3F)),
+                    s += (char)(0x80 | (c & 0x3F));
         };
         for (size_t k = 0; k + 2 <= raw.size();) {
             uint32_t c = w(k);
@@ -248,7 +253,7 @@ extern "C" void mods_language_boot(const char *exefs) {
     mods_scan();
     for (int i = 0; i < mods_count(); i++) {
         const Mod *m = mods_at(i);
-        if (!m->on || !m->lang[0] || !mods_game_ok(m)) continue;
+        if (!m->on || !m->lang[0] || !mods_usable(m)) continue;  // (a mod.json that couldn't be read: never mounted)
         if (m->lang_why[0]) continue;  // (mods_mount logs it, once)
         ModsLangCheck c;
         if (!mods_language_result(m, &c)) continue;  // (the scan's check, not run again; failed ones are logged above)
