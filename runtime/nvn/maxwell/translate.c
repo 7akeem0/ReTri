@@ -2490,7 +2490,7 @@ uint32_t maxwell_push_base, maxwell_push_cap = 64;
 static void push_promote(Ctx *c, Str *body) {
     static int on = -1;
     if (on < 0) { const char *e = getenv("LARECOMP_VK_PUSH_CB"); on = e ? atoi(e) != 0 : maxwell_glsl_push; }
-    if (!on || (c->stage != STAGE_FRAGMENT && c->stage != STAGE_VERTEX) || !body->buf ||
+    if (!on || (c->key && c->key->no_push) || (c->stage != STAGE_FRAGMENT && c->stage != STAGE_VERTEX) || !body->buf ||
         (maxwell_gmem_lazy && c->info->uses_gmem)) return;
     // LARECOMP_VK_PUSH_VS=0: none in vertex shaders (an A/B of the vertex words: the fragment budget stays 48 words)
     static int vs_on = -1;
