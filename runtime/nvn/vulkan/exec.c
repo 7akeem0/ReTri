@@ -840,8 +840,7 @@ static int new_chunk(uint64_t size) {
     VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = size,
                              .usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                       VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                      VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT};  // (indirect: ind_prepare's argument blocks)
+                                      VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO,
                                   .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
     static bool sysmem;  // (the device-local window ran out: system memory from then on)
@@ -5657,6 +5656,12 @@ static GmirSlot gmir_slot[GMIR_SLOTS];
 static GmirSlot *gmir_stored[16];  // the slots the dispatch being recorded stores to (gmir_after_dispatch)
 static int gmir_nstored;
 static struct { uint64_t lo, hi, seq, off; } gmir_memo[64];  // this submission's read-only copies
+// A merge into guest memory with no new submission (a wait for earlier ones): this submission's shared copies of guest
+// memory (guest_copy, the read-only copies above) are from before it
+static void gmir_merged_now(void) {
+    guest_copy_flush();
+    for (int k = 0; k < 64; k++) gmir_memo[k].seq = 0;
+}
 static int gmir_memo_at;
 
 static bool gmir_on(void) {
@@ -5906,10 +5911,24 @@ static void gmir_table(int stage, bool store, VkCommandBuffer cb, uint32_t *tab)
             if (pending > 600) gmir_slot_reclaim(pending - 600, false);
             int k = 0;
             uint64_t at = ~0ull;
+            bool waited = false;
             for (int tries = 0; tries < 8; tries++) {
                 for (k = 0; k < GMIR_SLOTS && gmir_slot[k].used; k++) {}
                 if (k < GMIR_SLOTS && (at = gmir_slot_place(hi - lo)) != ~0ull) break;
-                if (!gmir_slot_reclaim(0, true)) break;
+                if (gmir_slot_reclaim(0, true)) continue;
+                // No idle slot: the slots of the submissions already made come free once those are done. The indirect
+                // draws' flushes used to make every slot idle several times a frame; without them a frame's stores
+                // filled the area walking in Field (Retroid Pocket 6) and dispatches lost theirs. Wait for those
+                // submissions (not this recording, which isn't submitted), merge, and try again.
+                if (waited || vk_pending_seq() < 2) break;
+                waited = true;
+                pthread_mutex_unlock(&gmir_lock);
+                wait_why = "gmem copies slots";
+                vk_wait_seq(vk_pending_seq() - 1);
+                pthread_mutex_lock(&gmir_lock);
+                gmir_merge_locked();
+                gmir_merged_now();
+                tries--;
             }
             if (at != ~0ull) {
                 slot = &gmir_slot[k];
@@ -5924,8 +5943,10 @@ static void gmir_table(int stage, bool store, VkCommandBuffer cb, uint32_t *tab)
                 stat_upload_bytes += hi - lo;
             } else {
                 static int nlog;
-                if (nlog++ < 20) LOG("[vk] gmem copies: no slot for %llx+%llx: its stores are lost\n", (unsigned long long)lo,
-                                     (unsigned long long)(hi - lo));
+                static uint64_t nlost;
+                nlost++;
+                if (nlog++ < 20 || !(nlost & (nlost - 1))) LOG("[vk] gmem copies: no slot for %llx+%llx: its stores are lost (%llu so far)\n", (unsigned long long)lo,
+                                     (unsigned long long)(hi - lo), (unsigned long long)nlost);
             }
         }
         if (slot) {
@@ -6391,8 +6412,10 @@ static int g_cs_n;  // (compute program table below)
 // In-place reboot (device.c backend_reset; GPU idle): drop what is keyed by guest addresses - programs by code
 // address (the old Prog / Pipe objects are leaked, so pipeline keys holding their pointers can't collide), compute
 // programs, shared copies - and the heap import: its pages are replaced (re-imported on first use).
+static void ind_reset(void);
 void vk_exec_reset(void) {
     translate_stop();
+    ind_reset();  // (a reboot: the game's argument blocks are elsewhere, checked again)
     memset(prog_tab, 0, sizeof prog_tab);
     memset(pipe_tab, 0, sizeof pipe_tab);
     key_gen++;  // (the key memo: the tables' answers are gone)
@@ -7222,7 +7245,10 @@ static void gwp_note_dispatch(VkCommandBuffer cb) {
         int j = 0;
         while (j < ngwp && !(gwp[j].addr == a && gwp[j].size >= n)) j++;
         if (j < ngwp) { gwp[j].seq = pending; continue; }  // (stored again: pending again)
-        if (ngwp == GWP_N) {  // (room from the ranges whose dispatches are done)
+        if (ngwp == GWP_N) {  // (room from the ranges whose dispatches are done: their results into guest memory first)
+            gw_inval_done(done);
+            gmir_writeback();
+            gmir_merged_now();
             int o = 0;
             for (int q = 0; q < ngwp; q++) if (gwp[q].seq > done) gwp[o++] = gwp[q];
             ngwp = o;
@@ -7268,6 +7294,7 @@ static void gwp_wait_k(int stage, const ShaderInfo *si, uint32_t kmask, bool no_
             merged = done;
             gw_inval_done(done);
             gmir_writeback();
+            gmir_merged_now();
         }
         if (!hit) continue;
         if (getenv("LARECOMP_LOG_GW")) {  // (why no copy: the newest copy holding it, from which submission)
@@ -7352,9 +7379,12 @@ static uint64_t ind_stat_gpu, ind_stat_wait, ind_stat_prep, ind_stat_split, ind_
 #define IND_SEEN 1024
 static struct { uint64_t at; uint8_t ok; } ind_seen[IND_SEEN];
 static int ind_seen_at(uint64_t args) {
-    unsigned h = (unsigned)((args >> 2) * 2654435761u >> 7) & (IND_SEEN - 1);
-    for (int i = 0; i < IND_SEEN; i++, h = (h + 1) & (IND_SEEN - 1))
-        if (!ind_seen[h].at || ind_seen[h].at == args) return (int)h;
+    for (int pass = 0; pass < 2; pass++) {
+        unsigned h = (unsigned)((args >> 2) * 2654435761u >> 7) & (IND_SEEN - 1);
+        for (int i = 0; i < IND_SEEN * 3 / 4; i++, h = (h + 1) & (IND_SEEN - 1))
+            if (!ind_seen[h].at || ind_seen[h].at == args) return (int)h;
+        memset(ind_seen, 0, sizeof ind_seen);  // (full: the game's blocks move as levels load; checked again as met)
+    }
     return -1;
 }
 static bool ind_buffer(void) {
@@ -7450,6 +7480,7 @@ static int ind_slot(const CmdRec *r) {
 }
 // (draw_) The indirect draw's block: draw_ records it with the GPU's instance count (ind_draw_slot >= 0)
 static int ind_draw_slot = -1;
+static void ind_reset(void) { memset(ind_seen, 0, sizeof ind_seen); nind = 0; }
 
 static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
     snap_reason = "compute"; snapshots_invalidate(NULL);
