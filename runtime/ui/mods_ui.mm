@@ -171,7 +171,7 @@ void mods_page_popups(float s, ImFont *title_font, ImFont *body_font) {
     if (body_font) ImGui::PushFont(body_font);  // (the buttons' text fits them, as in the launcher's other questions)
     ImGui::PushTextWrapPos(0);
     if (title_font) ImGui::PushFont(title_font);
-    ImGui::TextColored(plastic_col(plastic_theme().title), "%s", m->name);
+    ImGui::TextColored(plastic_col(plastic_theme().title), "%s", i18n_visual(m->name).c_str());  // (Arabic: joined)
     if (title_font) ImGui::PopFont();
     ImGui::Spacing();
     ImGui::TextColored(plastic_col(plastic_theme().text_dim), "%s", L("Deletes this mod's folder now."));
@@ -230,7 +230,9 @@ static std::string mod_desc(const Mod *m) {
         char t[400];
         snprintf(t, sizeof t, L("Language: it takes the place of the game's %s text. While it's on, the game is in this "
                                 "language, whatever Settings says."), name);
-        d += std::string("\n") + (m->lang_name[0] ? std::string(m->lang_name) + ". " : std::string()) + t;
+        // (an Arabic name on a line of its own: first on the sentence's line it would turn the sentence right to left)
+        const char *sep = i18n_has_rtl(m->lang_name) ? "\n" : ". ";
+        d += std::string("\n") + (m->lang_name[0] ? std::string(m->lang_name) + sep : std::string()) + t;
     }
     if (m->lang_why[0]) {  // (mods_language.cpp's reasons, in English: shown in the menus' language)
         int n = 0;

@@ -40,7 +40,8 @@ My Mod/
 }
 ```
 
-- `name`: shown in the list. Without it, the folder's name is used.
+- `name`: shown in the list. Without it, the folder's name is used. Names and descriptions can be in any language the menus
+  have a font for, Arabic included (joined and right to left).
 - `game`: the game versions the mod is made for. On any other version the mod is listed as "Not used" and isn't
   loaded. Leave it out if the mod works on every version.
 - `gameplay`: true if the mod changes how the game plays, not only how it looks or sounds.
@@ -83,8 +84,8 @@ languages, is an ordinary mod and doesn't change the game's language.
 - **Headings, place names and boss names.** The game draws these with its own picture fonts
   (`romfs/regionUS/common/ui/Heading.bffnt`, `Location.bffnt` and `Boss.bffnt`, and the same in the other regions),
   not with the font above. A mod for a script those fonts don't have (Arabic) brings its own, or that text stays blank.
-- **ReTri's own menus** have no Arabic font: a mod name or `mod.json` language name in Arabic shows as `?` on the Mods
-  page.
+- **ReTri's own menus** draw a mod's name, description and `mod.json` language name in Arabic too, joined and right to
+  left. A few rarer letters (some of Urdu's) show as `?` where the system has no Arial.
 
 If its font can't be used or lacks characters its text needs, the mod is listed as "Not used" with the reason, the game
 keeps its own text, and `eowrecomp.log` lists the missing characters. Optionally, name the language in `mod.json`:
