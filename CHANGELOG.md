@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Button prompts show the letters printed on Nintendo's SNES controller, not Xbox ones: its A and B, and X and Y, were
+  the wrong way round in the prompts. The buttons themselves were right.
 - Android and Linux: some models no longer draw with wrong colours or stray triangles on graphics drivers that
   allow only 16 vertex input bindings, such as MaliSX2 on Mali phones.
 - Android, iPhone, iPad and Linux: Korean text no longer shows boxes or question marks when no Switch font was
