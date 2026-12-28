@@ -64,6 +64,7 @@ static volatile bool g_slot_known[2];
 static volatile float g_link_xy[3][2];  // (Swordfighter Form's buttons shown: where their icons are drawn)
 static volatile int g_link_n;
 static uint64_t g_next_scan;
+static bool g_panes_moved;  // (moved last frame: once more with no move, so the panes go back to the game's places)
 
 static uint64_t g_ra[256], g_rs[256];
 static int g_nr;
@@ -131,7 +132,11 @@ void hud_eow_stop(void) {
     if (g_scan_started) pthread_join(g_scan_thread, NULL);
     g_scan_started = false;
     g_scan_stop = false;
-    for (int i = 0; i < NPANE; i++) g_pane[i] = 0;
+    for (int i = 0; i < NPANE; i++) g_pane[i] = 0, g_was[i] = 0;
+    g_slot_known[0] = g_slot_known[1] = false, g_link_n = 0;
+    g_next_scan = 0;  // (up to 30 s ahead: the next boot's HUD would stay unmoved that long)
+    g_panes_moved = false;
+    hud_corners_set_other(false, 0, 0, 0);
 }
 
 static void set_xy(int i, uint64_t p, float x, float y) {
@@ -174,9 +179,8 @@ void hud_eow_tick(void) {
     if (ENV("LARECOMP_TOUCH_HUD")) touch = true;  // (test: the touch layout on a computer)
     if (ENV("LARECOMP_HIDE_XY_HUD")) hide = atoi(ENV("LARECOMP_HIDE_XY_HUD")) != 0;  // (test: 1 hidden, 0 shown)
     bool on = edges || touch;
-    static bool moved;  // (moved last frame: once more with no move, so the panes go back to the game's places)
-    if ((!on && !moved) || g_scanning) {
-        if (!moved) hud_corners_set_other(false, 0, 0, 0);
+    if ((!on && !g_panes_moved) || g_scanning) {
+        if (!g_panes_moved) hud_corners_set_other(false, 0, 0, 0);
         return;
     }
     g_nr = kernel_data_regions(g_ra, g_rs, 256);
@@ -251,6 +255,6 @@ void hud_eow_tick(void) {
             g_link_n = n;
         }
     }
-    moved = on;
+    g_panes_moved = on;
     hud_corners_set_other(up > 0 || l > 0 || r > 0, l, r, up);
 }

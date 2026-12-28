@@ -29,6 +29,7 @@ static volatile uint64_t g_owner, g_ctx;  // (its owner - the job queue - and co
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static char g_level[64], g_locator[64];
 static volatile int g_pending;
+static int g_tries;                 // (frames the asked warp's event file wasn't loaded yet)
 
 void rt_other_request_obj(uint64_t r) {
     if (r != g_req) LOG("[warp] level-jump request object %llx\n", (unsigned long long)r);
@@ -331,20 +332,23 @@ static void sptr_release(Cpu *c, uint64_t ctrl) {
     guest_call(c, OTHER(SPTR_WEAK_RELEASE));
 }
 
-static bool g_kept_flow;
-static bool kept_flow_any(void) { return g_kept_flow; }
+static uint64_t g_flow[2];  // (the map's warp flow, kept: start_map_warp)
+static uint64_t g_warp_mem;  // (guest: start_map_warp's scratch)
+static int g_alt_flow = -1;
+static bool g_job_mem;  // (LARECOMP_WARP_CALL's own job is allocated)
 static bool start_map_warp(Cpu *c, const char *level, const char *locator) {
-    static uint64_t m;  // scratch: 0x000 path text, 0x100 path view, 0x110 entry view, 0x120 level view, 0x130 locator
+    // scratch: 0x000 path text, 0x100 path view, 0x110 entry view, 0x120 level view, 0x130 locator
     // view, 0x140 resource out, 0x150 flow out, 0x160 event out, 0x170 params, 0x180 start out, 0x200 level text,
     // 0x280 locator text, 0x300 entry text
-    if (!m) m = (uint64_t)(uintptr_t)hle_alloc(0x400);
+    if (!g_warp_mem) g_warp_mem = (uint64_t)(uintptr_t)hle_alloc(0x400);
+    uint64_t m = g_warp_mem;
     memset((void *)(uintptr_t)m, 0, 0x400);
     char *mm = (char *)(uintptr_t)m;
     // (another level: LevelWarpStartMenu; a place in this one: LocationWarpStartMenu. Where the map's warp flow isn't
     // loaded - the overworld has it, a house doesn't: its file comes back 0 - an exit's: AreaExitCommon's WalkOut, with
     // the same two parameters, which every level with a door has)
-    static int alt = -1;
-    if (alt < 0) alt = getenv("LARECOMP_WARP_EXIT_FLOW") ? 1 : 0;  // (test: the exit's flow first)
+    if (g_alt_flow < 0) g_alt_flow = getenv("LARECOMP_WARP_EXIT_FLOW") ? 1 : 0;  // (test: the exit's flow first)
+    int alt = g_alt_flow;
     const char *path = alt ? "event/AreaExitCommon.bfevfl" : "event/MapWarp.bfevfl";
     // (LocationWarpStartMenu, the map's entry within a level, didn't start from here: LevelWarpStartMenu for all;
     // LARECOMP_WARP_SAME_LOCATION=1 tries it again)
@@ -369,19 +373,18 @@ static bool start_map_warp(Cpu *c, const char *level, const char *locator) {
         LOG("[warp] event file %s: %llx (manager %llx, its +0x110 %llx / %llx)\n", path, (unsigned long long)res, (unsigned long long)mgr,
             mgr ? (unsigned long long)*(uint64_t *)(uintptr_t)(mgr + 0x110) : 0ull, mgr ? (unsigned long long)*(uint64_t *)(uintptr_t)(mgr + 0x118) : 0ull);
     }
-    if (!res && !kept_flow_any()) alt = !alt;  // (the other flow next time)
+    if (!res && !g_flow[0]) alt = g_alt_flow = !alt;  // (the other flow next time)
     // (the map's warp flow from the first load is kept - our reference holds it - and reused: after the first warp the
     // resource manager no longer hands the file out)
-    static uint64_t kept_flow[2];
-    if (!res && kept_flow[0] && !alt) {
-        q[0x150 / 8] = kept_flow[0], q[0x158 / 8] = kept_flow[1];
-        LOG("[warp] reusing the map-warp flow %llx\n", (unsigned long long)kept_flow[0]);
+    if (!res && g_flow[0] && !alt) {
+        q[0x150 / 8] = g_flow[0], q[0x158 / 8] = g_flow[1];
+        LOG("[warp] reusing the map-warp flow %llx\n", (unsigned long long)g_flow[0]);
     }
     if (res || (q[0x150 / 8] && !alt)) {
         if (res) {
             call(c, OTHER(WARP_RES_READY), res, 0, 0, 0);
             call(c, OTHER(WARP_FLOW_OF_RES), m + 0x150, m + 0x140, 0, 0);       // the flow
-            if (!alt && !kept_flow[0]) kept_flow[0] = q[0x150 / 8], kept_flow[1] = q[0x158 / 8], g_kept_flow = true;
+            if (!alt && !g_flow[0]) g_flow[0] = q[0x150 / 8], g_flow[1] = q[0x158 / 8];
         }
         call(c, OTHER(WARP_FLOW_ENTRY), m + 0x160, m + 0x150, m + 0x110, 0);  // its entry: the event
         uint64_t ev = q[0x160 / 8];
@@ -420,15 +423,14 @@ void warp_other_game_tick(Cpu *c) {
         snprintf(lc, sizeof lc, "%s", g_locator);
         g_pending = 0;
         pthread_mutex_unlock(&g_lock);
-        static int tries;
-        if (!tries) LOG("[warp] map-warp event to %s / %s\n", lv, lc);
+        if (!g_tries) LOG("[warp] map-warp event to %s / %s\n", lv, lc);
         if (!start_map_warp(c, lv, lc)) {  // (the flow file not loaded yet - the first ask starts its load: again next frame)
-            if (++tries < 600) { pthread_mutex_lock(&g_lock); if (!g_pending) g_pending = 1; pthread_mutex_unlock(&g_lock); }
-            else { LOG("[warp] gave up: the event never started\n"); tries = 0; }
+            if (++g_tries < 600) { pthread_mutex_lock(&g_lock); if (!g_pending) g_pending = 1; pthread_mutex_unlock(&g_lock); }
+            else { LOG("[warp] gave up: the event never started\n"); g_tries = 0; }
             return;
         }
-        if (tries) LOG("[warp] started after %d tries\n", tries);
-        tries = 0;
+        if (g_tries) LOG("[warp] started after %d tries\n", g_tries);
+        g_tries = 0;
         return;
     }
     {   // (debug) LARECOMP_WATCH_LIVE=<frame>: from then, who touches the request reached through LARECOMP_WARP_GLOBAL
@@ -490,7 +492,8 @@ void warp_other_game_tick(Cpu *c) {
             return;
         }
         static uint64_t P, R2;
-        if (!P) { P = (uint64_t)(uintptr_t)hle_alloc(0x200); R2 = (uint64_t)(uintptr_t)hle_alloc(0x400); }
+        if (!g_job_mem) P = 0;
+        if (!P) { g_job_mem = true, P = (uint64_t)(uintptr_t)hle_alloc(0x200); R2 = (uint64_t)(uintptr_t)hle_alloc(0x400); }
         memset((void *)(uintptr_t)(blk + (idx & 0xff) * 16), 0, 16);
         *(uint64_t *)(uintptr_t)(blk + (idx & 0xff) * 16) = P;  // (the entry names the job, no reference count)
         *(uint64_t *)(uintptr_t)(O + 0x220) = 1;
@@ -726,6 +729,15 @@ int warp_other_level_points(const char *level, const WarpOtherPt **out) {
 // ---- level loads (fs.c: the first read of each romfs file)
 // in play: a level registered its jump request (none on the title and the file select; --load-save, load_save.c)
 int warp_other_in_play(void) { return g_req != 0; }
+
+RT_ON_RESET(warp_other_reset) {  // (reboot: no level, nothing queued; the objects were in the wiped memory)
+    g_req = g_holder = g_owner = g_ctx = 0;
+    g_loaded[0] = g_current[0] = 0;
+    g_pending = g_tries = 0;
+    g_warp_mem = g_flow[0] = g_flow[1] = 0;
+    g_alt_flow = -1;
+    g_job_mem = false;
+}
 // The current level: where the last level jump went, else the last level file read
 const char *warp_other_current_level(void) { return g_current[0] ? g_current : g_loaded; }
 void warp_other_file_read(const char *path) {
