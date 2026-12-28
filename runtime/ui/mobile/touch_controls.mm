@@ -71,7 +71,7 @@ static_assert(C_COUNT == TOUCH_NCTL, "settings.h TOUCH_NCTL");
 // (the ini names: settings.c's touch_control_name, this order)
 
 // what the game shows: the controls each screen can have (play's are narrowed further by what Link has: wanted)
-enum { X_PLAY = 0, X_TITLE, X_ITEMS, X_MAP, X_EOW, X_COUNT };
+enum { X_PLAY = 0, X_TITLE, X_ITEMS, X_MAP, X_EOW, X_FILES, X_COUNT };
 #define M(c) (1u << (c))
 static const uint32_t kShown[X_COUNT] = {
     M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU) | M(C_EDIT),
@@ -80,7 +80,10 @@ static const uint32_t kShown[X_COUNT] = {
     M(C_STICK) | M(C_A) | M(C_B) | M(C_L) | M(C_R) | M(C_PLUS) | M(C_MINUS) | M(C_MENU),
     M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_L) | M(C_R) | M(C_ZL) | M(C_ZR) | M(C_PLUS) | M(C_MINUS) |
         M(C_DPAD) | M(C_MENU) | M(C_EDIT),  // (EoW: every button the game has, all the time in play)
+    M(C_STICK) | M(C_A) | M(C_B) | M(C_X) | M(C_Y) | M(C_MENU),  // (EoW's file list: the title's, and X deletes, Y copies)
 };
+#define FILES_NEEDS (M(C_X) | M(C_Y))  // (shown on the file list even when the player hid them: no other way there)
+static bool title_ctx(int ctx) { return ctx == X_TITLE || ctx == X_FILES; }  // (a tap on the game's screen does its work)
 // EoW: the game is running (past the start screen) - it has no LA state to tell its screens apart
 static bool eow(void) { return game_other() != NULL; }
 static bool in_game(void) { return eow() ? !g_start_screen : game_in_play(); }
@@ -188,7 +191,10 @@ static void layout(float w, float h) {
     g_layout_dirty = 0;
 }
 
-static bool hidden(int i) { return g_editing ? g_ehid[i] : g_settings.touch_hidden[i]; }
+static bool hidden(int i) {
+    if (g_editing) return g_ehid[i];
+    return g_settings.touch_hidden[i] && !(g_ctx.load() == X_FILES && (FILES_NEEDS >> i & 1));
+}
 static bool shown(int i) { return (g_want.load() >> i & 1) && !hidden(i); }
 
 extern "C" bool touch_visible(void) {
@@ -656,14 +662,14 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
     if (menu_input_captured() || !touch_visible()) { release_all(); return false; }  // (the menu takes touches)
     if (e->type == SDL_EVENT_FINGER_DOWN) {
         int c = hit(x, y);
-        if (c < 0 && eow() && in_game() && g_ctx.load() != X_TITLE) {  // (EoW: the camera)
+        if (c < 0 && eow() && in_game() && !title_ctx(g_ctx.load())) {  // (EoW: the camera)
             if (slot < 0) for (int i = 0; i < MAX_FINGERS && slot < 0; i++) if (g_fingers[i].ctl < 0) slot = i;
             if (slot >= 0) g_fingers[slot].id = e->tfinger.fingerID, g_fingers[slot].ctl = C_PAN, g_pan_x = x, g_pan_y = y;
             return true;
         }
         if (c < 0) {  // a tap on the game's own screen
             int ctx = g_ctx.load();
-            if (ctx == X_TITLE) title_tap(x, y);
+            if (title_ctx(ctx)) title_tap(x, y);
             else if (ctx == X_ITEMS) { int s = item_slot_at(x, y); if (s >= 0) g_item_target = s; }
             return true;
         }
@@ -671,7 +677,8 @@ static bool handle(const SDL_Event *e, bool *toggle_menu) {
         if (slot < 0) return true;
         g_fingers[slot].id = e->tfinger.fingerID, g_fingers[slot].ctl = c;
         if (c > C_STICK) g_held_until[c] = now_s() + 0.08;
-        if (g_ctx.load() == X_TITLE && c == C_B) g_file_picked = false, g_eow_stepping = false;  // (B backs out of "load this file?")
+        // (B backs out of "load this file?"; EoW's X and Y open a question, which a tapped file's A mustn't answer)
+        if (title_ctx(g_ctx.load()) && (c == C_B || c == C_X || c == C_Y)) g_file_picked = false, g_eow_stepping = false;
         if (c == C_STICK) stick_down(x, y);
         else if (c == C_DPAD) dpad_to(x, y);
         else if (c == C_MENU) {
@@ -726,7 +733,7 @@ static int context(void) {
         int s = in_game() ? title_screen() : 0;
         static int last = -1;
         if (s != last) LOG("[touch] EoW screen %d (1 title, 2 file list, 3 a file picked)\n", s), last = s;
-        return s == 1 || s == 2 ? X_TITLE : X_EOW;
+        return s == 2 ? X_FILES : s == 1 ? X_TITLE : X_EOW;
     }
     if (!game_in_play()) return X_TITLE;
     if (inventory_items_cursor() >= 0) return X_ITEMS;
@@ -1157,7 +1164,7 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
             dl->AddText(menu_font, hs, ImVec2(c.x - hz.x * 0.5f, ty - hz.y * 0.5f - hs * 0.04f), col(250, 236, 200, 1), hn);
         }
     }
-    int ts = ctx == X_TITLE && !g_editing ? title_screen() : 0;
+    int ts = title_ctx(ctx) && !g_editing ? title_screen() : 0;
     if (ts == 1 || (ts == 2 && !g_file_picked)) {  // what a tap does (past the file select: the game's own)
         const char *t = ts == 2 ? L("Tap a file to play") : L("Tap to start");
         // (the title screen: on its "Press L + R"; EoW's "Press any button", 362 units under the page's middle)
@@ -1168,21 +1175,24 @@ extern "C" void touch_draw(ImDrawList *dl, float w, float h, ImFont *font, ImFon
         const PlasticTheme &pt = plastic_theme();
         float tfs = 40 * tt;  // (the words' size: smaller when a language's words won't fit across the screen)
         ImVec2 ts_sz = menu_font->CalcTextSizeA(tfs, 1e9f, 0, t);
-        float tmax = w - 2 * (40 + 16) * tt;
+        float tx = w * 0.5f, tmax = w - 2 * (40 + 16) * tt, pad = 16 * tt, left = 0;
+        bool corner = ts == 2 && eow();  // (its own buttons are named along the bottom, from the right to past the middle)
+        if (corner) left = w * 0.5f - ph * (8.0f / 9.0f - 0.03f), tmax = ph * 0.70f - 2 * 40 * tt, pad = 11 * tt;  // (under the stick)
         if (ts_sz.x > tmax && tmax > 0) {
             tfs *= tmax / ts_sz.x;
             ts_sz = menu_font->CalcTextSizeA(tfs, 1e9f, 0, t);
         }
-        float bx = fmaxf(ts_sz.x * 0.5f + 40 * tt, ts == 1 ? h * 0.175f : 0.0f), by = fmaxf(ts_sz.y * 0.5f + 16 * tt, ts == 1 ? h * 0.062f : 0.0f);
+        float bx = fmaxf(ts_sz.x * 0.5f + 40 * tt, ts == 1 ? h * 0.175f : 0.0f), by = fmaxf(ts_sz.y * 0.5f + pad, ts == 1 ? h * 0.062f : 0.0f);
+        if (corner) tx = left + bx;
         if (ty + by > h - 8 * tt) ty = h - 8 * tt - by;
-        ImVec2 b0(w * 0.5f - bx, ty - by), b1(w * 0.5f + bx, ty + by);
+        ImVec2 b0(tx - bx, ty - by), b1(tx + bx, ty + by);
         ImVec4 p1 = pt.panel, p2 = pt.panel2;
         p1.w = p2.w = 1;
         float k = tt * 0.7f, in = 7 * k, fw = 13 * k;
         plastic_add(dl, b0, b1, 26 * k, p1, PK_SLAB, 14 * k, 0.3f, p2, 0, pt.mottle * tt);
         plastic_add(dl, ImVec2(b0.x + in, b0.y + in), ImVec2(b1.x - in, b1.y - in), 20 * k, pt.frame, PK_RING, 7 * k, 1.0f, pt.frame_inner, fw);
         g_title_box = true;
-        label_text(dl, menu_font, tfs, ImVec2(w * 0.5f, ty), t, col(255, 255, 255, fade), true);
+        label_text(dl, menu_font, tfs, ImVec2(tx, ty), t, col(255, 255, 255, fade), true);
     }
     if ((want & 1) && (g_editing || !hidden(C_STICK))) {
         const Control &s = g_ctl[C_STICK];
