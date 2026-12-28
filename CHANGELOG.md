@@ -20,6 +20,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   screen and in game. New Settings tab Interface turns it off (Notifications > Device Notifications).
 - Discord Rich Presence on Mac, Windows and Linux: Discord shows "Playing ReTri" while the app is open. On by
   default; turn it off in Settings > Interface > Enable Discord Rich Presence.
+- Quit > Return to Launcher: back to the start screen without closing the app, to change settings, mods or saves and
+  play again, as in ReAwakening (#335). It's there on iPhone and iPad too.
 - Settings > Video > Bloom: Off removes the glow around bright lights and surfaces (#230). On by default.
 - Settings > Interface > Skip ReTri Menu: launching goes straight into the game, after the shader preparation.
   The start screen still shows when it has something to set up or ask, and with Quit > Return to Launcher. Off
@@ -75,8 +77,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Android: menus in Chinese, Japanese and Korean showed "?" instead of the characters (#246).
 - Android 17: the app closed at once on start. The phone's Chinese, Japanese and Korean font is a kind ReTri
   can't read, so ReTri skips it and uses its own fonts (#270).
-- Android: Quit in the menu now has a Quit button that closes the game. On iPhone and iPad, where apps don't close
-  themselves, the entry is gone (#259).
+- Android: Quit in the menu now has a Quit button that closes the game (#259).
 - Settings > Interface: Back in the Notifications list goes back to the left column instead of closing
   Settings.
 - Sharp HUD: with Dynamic resolution at its top, SMAA works again. The upscaled image no longer picks up a thin

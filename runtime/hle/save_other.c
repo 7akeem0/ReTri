@@ -111,6 +111,8 @@ static bool copy_tree(const char *from, const char *to) {
 
 static uint32_t g_backed_up;  // the loaded save (its save time) whose folder has a backup
 
+RT_ON_RESET(save_other_reset) { g_live = 0; g_scan_frame = ~0ull; g_backed_up = 0; }  // (reboot: a save is loaded anew)
+
 // Before a change: true when the loaded save's folder has a backup (made now, or before for this load). The editor
 // changes nothing without one.
 bool save_other_backup(void) {

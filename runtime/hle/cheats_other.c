@@ -76,6 +76,8 @@ void cheats_other_once(int what) { atomic_fetch_or(&g_once, what); }
 // is left alone (the game may already be ending the life). Not a hit: another status (a level or save loaded), or an
 // edit from the menu's Save Editor (it reads the status through cheats_other_status, below).
 static _Atomic int g_status_edited;
+// (reboot: the next save's status may be at the same address: its health isn't a hit since the last boot's)
+RT_ON_RESET(cheats_other_reset) { g_once = 0; g_status_edited = 1; }
 static void difficulty_tick(uint64_t r) {
     static uint64_t last_r;
     static int32_t last_hp;

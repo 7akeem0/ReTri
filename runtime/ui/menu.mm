@@ -131,12 +131,8 @@ static std::atomic<int> g_page{-1};  // the entry whose page is open (-1: the ba
 static int g_bar_cur;  // the bar's cursor (render thread)
 static void page_open(int page);
 // Another game on the engine: the bar without LA's own pages (Cosmetics, Randomizer read LA's state; Cheats and the
-// Save Editor have their own for EoW: cheats.mm, save_editor.mm) and without Reset (only LA's reboot is known to work
-// - as Quit's Return to Launcher)
+// Save Editor have their own for EoW: cheats.mm, save_editor.mm) and without Reset
 static bool bar_shown(int e) {
-    // (iPhone / iPad: apps don't quit themselves, and another game has no Return to Launcher: its Quit question would
-    // only hold Cancel)
-    if (e == BAR_QUIT && PLAT_IOS && game_other()) return false;
     if (e == BAR_RANDO && !RANDO_ON) return false;  // (waiting for the EoW randomizer: runtime/rando.h)
     return !game_other() || e != BAR_RESET;  // (EoW's Cosmetics: its own rows, tab_cosmetics_other)
 }
@@ -1137,7 +1133,7 @@ static void ask_popup(float scale) {
         }
     } else {
         ImGui::SameLine();
-        if (!game_other() && (ImGui::Button(L("Return to Launcher"), bs) || test_launcher)) {  // (another game: LA's reboot only)
+        if (ImGui::Button(L("Return to Launcher"), bs) || test_launcher) {
             LOG("[menu] quit: back to the start screen\n");
             settings_save();
             rt_request_reboot(RT_REBOOT_TITLE);
