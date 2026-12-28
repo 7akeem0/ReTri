@@ -18,6 +18,7 @@
 
 #include "../../kernel.h"
 #include "shaders.h"
+#include "vk_zero_binding.h"
 #include "vk.h"
 #include "record.h"
 #include "vk_fixed_state.h"
@@ -175,6 +176,7 @@ static uint64_t cq_last_ticks;                   // two submissions
 static uint64_t snap_ring_end(void);             // (snap_storage: the copies' ring after the game's heap, for gmem_heap_size)
 
 uint64_t vk_completed_seq(void) {
+    if (rec_fences()) return rec_fences_done();
     uint64_t v = 0;
     VK_CHECK(vkGetSemaphoreCounterValue(g_vk.dev, g_vk.timeline, &v));
     return v;
@@ -214,7 +216,7 @@ void vk_wait_seq(uint64_t seq) {
     uint64_t t0 = SDL_GetTicksNS();
     extern void rq_watch(const char *what, uint64_t arg);
     rq_watch("vkWaitSemaphores (GPU submission)", seq);
-    VkResult r = vkWaitSemaphores(g_vk.dev, &wi, 10ull * 1000000000ull);
+    VkResult r = rec_fences() ? rec_fences_wait(seq, 10ull * 1000000000ull) : vkWaitSemaphores(g_vk.dev, &wi, 10ull * 1000000000ull);
     rq_watch(NULL, 0);
     uint64_t waited = SDL_GetTicksNS() - t0;  // (the game thread's fence waits and the render thread's: atomic sums)
     __atomic_fetch_add(&stat_wait_ns, waited, __ATOMIC_RELAXED);
@@ -622,10 +624,11 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra
                                      .value = submit_seq + 1, .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT},
                                     {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = signal,
                                      .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT}};
+    const uint32_t tl = rec_fences();  // (counted with fences: without the timeline)
     VkSemaphoreSubmitInfo wt = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO, .semaphore = wait,
                                 .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT};
     VkSubmitInfo2 si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = (uint32_t)n, .pCommandBufferInfos = cbs,
-                        .signalSemaphoreInfoCount = signal ? 2 : 1, .pSignalSemaphoreInfos = sig,
+                        .signalSemaphoreInfoCount = (signal ? 2 : 1) - tl, .pSignalSemaphoreInfos = sig + tl,
                         .waitSemaphoreInfoCount = wait ? 1 : 0, .pWaitSemaphoreInfos = &wt};
     dl_note("submit %llu", (unsigned long long)submit_seq + 1);
     rec_QueueSubmit2(&si, submit_seq + 1);  // (the recorder: in order with the commands; its vkQueueSubmit2 time is in RecStats)
@@ -662,7 +665,11 @@ static bool cs_since_flush;  // (exec_list, render thread) a compute dispatch wa
 // Full: every uniform read waits once. LARECOMP_VK_GW_WAIT=0: off (copied as before).
 #define GWP_N 64
 #define GWP_MIN 0x480
-static struct { uint64_t addr, size; } gwp[GWP_N];
+// seq: the submission of the newest dispatch that stored there. Once it is done its results are in guest memory (the
+// slots' readbacks, merged by gmir_writeback; the heap import holds them itself), so the range no longer needs a wait:
+// without the indirect draws' flushes nothing else emptied the list, it filled (gwp_full) and every uniform read in a
+// slot waited (once a frame, ~4 ms, walking in Field on a Retroid Pocket 6).
+static struct { uint64_t addr, size, seq; } gwp[GWP_N];
 static int ngwp;
 static bool gwp_full;
 static bool gwp_on(void) {
@@ -1693,6 +1700,7 @@ typedef struct {
     uint32_t attr_mask, used_streams;
     uint32_t attr_fmt[32], attr_off[32], attr_bind[32];
     uint32_t stride[17], divisor[17];  // divisor 0: per vertex; else per instance
+    uint32_t zero_slot;  // the binding of the constant stream (ZERO_BINDING unless pipe_key_fill moved it)
 } VtxLayout;
 
 // Redundant-state filter: what draw() last set in the current command buffer, so unchanged pipeline binds, dynamic
@@ -2731,7 +2739,23 @@ static int rt_kind(uint32_t f) {
 
 // ================================================================== graphics pipelines
 // Everything a pipeline bakes in, captured by value so it can be built on a worker thread.
+// ZERO_BINDING: the constant stream unbound attributes read ((0, 0, 0, 1)). Where the driver allows only 16 bindings
+// (maxVertexInputBindings, the Vulkan minimum: MaliSX2 0.7.0, Arm r44p1) binding 16 is past its last one: not allowed,
+// and draws come out wrong (seen in ReAwakening, peiikai/LASRecomp#1067: black surfaces and stray triangles). There
+// pipe_key_fill moves the stream to the highest binding the draw's own streams leave free (vk_zero_binding.h,
+// VtxLayout.zero_slot). LARECOMP_VK_ZERO_BINDING=16: binding 16 on any driver, as before.
 #define ZERO_BINDING 16
+static uint32_t zero_binding_max(void) {
+    static int zb = -1;
+    if (zb < 0) {
+        const char *e = getenv("LARECOMP_VK_ZERO_BINDING");
+        uint32_t lim = g_vk.props.limits.maxVertexInputBindings;
+        zb = (int)vk_zero_binding_max(lim, e && atoi(e) == 16);
+        LOG("[vk] vertex input bindings %u: unbound attributes' constant stream at %s%s\n", lim,
+            zb == 16 ? "binding 16" : "the highest binding a draw leaves free", e ? " (LARECOMP_VK_ZERO_BINDING)" : "");
+    }
+    return (uint32_t)zb;
+}
 typedef struct {
     Prog *prog;
     VkFormat color[8], depth, stencil;
@@ -2870,8 +2894,19 @@ static void pipe_key_fill(PipeKey *k, Prog *pr, const PipeIn *in, const VkFormat
         l->attr_bind[i] = stream;
         l->used_streams |= 1u << stream;
     }
+    l->zero_slot = ZERO_BINDING;
+    if (l->used_streams >> ZERO_BINDING & 1) {  // (ZERO_BINDING: past the driver's last binding, vk_zero_binding.h)
+        uint32_t zb = vk_zero_slot(l->used_streams & ~(1u << ZERO_BINDING), zero_binding_max());
+        if (zb < ZERO_BINDING) {
+            for (int i = 0; i < 32; i++)
+                if ((l->attr_mask >> i & 1) && l->attr_bind[i] == ZERO_BINDING) l->attr_bind[i] = zb;
+            l->used_streams = (l->used_streams & ~(1u << ZERO_BINDING)) | 1u << zb;
+            l->zero_slot = zb;
+        }
+    }
     for (int s = 0; s < 16; s++) {
         if (!(l->used_streams & (1u << s))) continue;
+        if ((uint32_t)s == l->zero_slot) continue;  // (the constant stream: stride and divisor 0)
         l->stride[s] = s < in->nstream ? in->stream[s][0] : 0;
         l->divisor[s] = s < in->nstream && l->stride[s] ? in->stream[s][1] : 0;
         if (l->divisor[s] > 1 && !g_vk.divisor) l->divisor[s] = 1;
@@ -3782,10 +3817,13 @@ static uint64_t rs_copy_make(RangeState *e, uint64_t h) {
     uint8_t *dst = (uint8_t *)(uintptr_t)at;
     const uint8_t *src = (const uint8_t *)(uintptr_t)e->addr;
     memcpy(dst, src, e->size);
+    // (one read of the original: the pristine image is taken from the copy, not from the original again. Read twice, a
+    // store the game made in between left the copy's old word looking like the GPU's, and a later write-back put it over
+    // the CPU's newer one - the review of LASRecomp #1137)
+    if (keep) memcpy(dst + e->size, dst, e->size);
     heap_clean(at, e->size);
     e->copy = at;
-    if (keep) { e->pristine = at + e->size; memcpy((void *)(uintptr_t)e->pristine, src, e->size); }
-    else e->pristine = 0;
+    e->pristine = keep ? at + e->size : 0;
     e->hash = h, e->gen = snap_gen;
     stat_snap_bytes += e->size;
     stat_snap_copies++;
@@ -3813,8 +3851,9 @@ static bool rs_write_back(RangeState *e, bool wait, const char *why, uint64_t f)
     // GPU's words went in wherever the new data matched the old pristine image (zeros, mostly), and a long play
     // corrupted the game's memory - a draw read its indices from outside the game's address space (#152, test build 5,
     // RTX 4060, after 30 minutes). A range in use is bound within 600 frames; one coming back after that starts again
-    // from its original.
-    if (f - e->frame > 600) return true;
+    // from its original. Bound before a level change: dropped too, the game may have freed the range with the level
+    // (LASRecomp #1137).
+    if (f - e->frame > 600 || e->level != rs_level_gen) return true;
     if (heap_noncoherent()) plat_cache_op(e->copy, e->size * 2, true);  // (the GPU's writes, not stale CPU lines)
     uint8_t *o = (uint8_t *)(uintptr_t)e->addr;
     const uint8_t *c = (const uint8_t *)(uintptr_t)e->copy, *p = (const uint8_t *)(uintptr_t)e->pristine;
@@ -3873,7 +3912,7 @@ static uint64_t rs_remake(RangeState *e, uint64_t h, uint64_t last, uint64_t f) 
     if (heap_noncoherent()) plat_cache_op(e->copy, span, true);  // (the GPU's writes, not stale CPU lines)
     if (e->pristine && rs_merge_gpu(e, e->copy, e->pristine)) h = range_hash(e->addr, e->size);
     memcpy((void *)(uintptr_t)e->copy, (const void *)(uintptr_t)e->addr, e->size);
-    if (e->pristine) memcpy((void *)(uintptr_t)e->pristine, (const void *)(uintptr_t)e->addr, e->size);
+    if (e->pristine) memcpy((void *)(uintptr_t)e->pristine, (const void *)(uintptr_t)e->copy, e->size);  // (one read: rs_copy_make)
     heap_clean(e->copy, span);
     e->hash = h, e->gen = snap_gen;
     static int logged;
@@ -4139,6 +4178,7 @@ static bool vgw_hit(uint64_t addr, uint64_t size) {
 static bool rs_write_back(RangeState *e, bool wait, const char *why, uint64_t f);
 static uint64_t snap_storage(uint64_t addr, uint64_t size, bool cs_slot) {
     if (!snap_on() || !addr || !size || addr < HEAP_BASE || addr - HEAP_BASE + size > snap_base) return addr;
+    rs_level_tick();  // (before the write-back below: its level guard needs the new level's generation)
     if (vgw_on() && vgw_hit(addr, size)) {
         int k = rs_find(addr, size);
         if (k >= 0 && rs_tab[k].copy) {  // (copied before its writer was seen: the GPU's bytes back, then in place)
@@ -4166,7 +4206,6 @@ static uint64_t snap_storage(uint64_t addr, uint64_t size, bool cs_slot) {
     extern int nvn_pool_flags_at(uint64_t addr);
     int pf = nvn_pool_flags_at(addr);
     if (pf < 0 || (pf & 1)) return addr;  // (CPU_NO_ACCESS: static data, nothing to race with)
-    rs_level_tick();
     extern uint64_t renderer_exec_frame(void);
     uint64_t f = renderer_exec_frame();
     rs_release_unused(f);
@@ -5789,6 +5828,12 @@ static GmirSlot gmir_slot[GMIR_SLOTS];
 static GmirSlot *gmir_stored[16];  // the slots the dispatch being recorded stores to (gmir_after_dispatch)
 static int gmir_nstored;
 static struct { uint64_t lo, hi, seq, off; } gmir_memo[64];  // this submission's read-only copies
+// A merge into guest memory with no new submission (a wait for earlier ones): this submission's shared copies of guest
+// memory (guest_copy, the read-only copies above) are from before it
+static void gmir_merged_now(void) {
+    guest_copy_flush();
+    for (int k = 0; k < 64; k++) gmir_memo[k].seq = 0;
+}
 static int gmir_memo_at;
 
 static bool gmir_on(void) {
@@ -6038,10 +6083,24 @@ static void gmir_table(int stage, bool store, VkCommandBuffer cb, uint32_t *tab)
             if (pending > 600) gmir_slot_reclaim(pending - 600, false);
             int k = 0;
             uint64_t at = ~0ull;
+            bool waited = false;
             for (int tries = 0; tries < 8; tries++) {
                 for (k = 0; k < GMIR_SLOTS && gmir_slot[k].used; k++) {}
                 if (k < GMIR_SLOTS && (at = gmir_slot_place(hi - lo)) != ~0ull) break;
-                if (!gmir_slot_reclaim(0, true)) break;
+                if (gmir_slot_reclaim(0, true)) continue;
+                // No idle slot: the slots of the submissions already made come free once those are done. The indirect
+                // draws' flushes used to make every slot idle several times a frame; without them a frame's stores
+                // filled the area walking in Field (Retroid Pocket 6) and dispatches lost theirs. Wait for those
+                // submissions (not this recording, which isn't submitted), merge, and try again.
+                if (waited || vk_pending_seq() < 2) break;
+                waited = true;
+                pthread_mutex_unlock(&gmir_lock);
+                wait_why = "gmem copies slots";
+                vk_wait_seq(vk_pending_seq() - 1);
+                pthread_mutex_lock(&gmir_lock);
+                gmir_merge_locked();
+                gmir_merged_now();
+                tries--;
             }
             if (at != ~0ull) {
                 slot = &gmir_slot[k];
@@ -6056,8 +6115,10 @@ static void gmir_table(int stage, bool store, VkCommandBuffer cb, uint32_t *tab)
                 stat_upload_bytes += hi - lo;
             } else {
                 static int nlog;
-                if (nlog++ < 20) LOG("[vk] gmem copies: no slot for %llx+%llx: its stores are lost\n", (unsigned long long)lo,
-                                     (unsigned long long)(hi - lo));
+                static uint64_t nlost;
+                nlost++;
+                if (nlog++ < 20 || !(nlost & (nlost - 1))) LOG("[vk] gmem copies: no slot for %llx+%llx: its stores are lost (%llu so far)\n", (unsigned long long)lo,
+                                     (unsigned long long)(hi - lo), (unsigned long long)nlost);
             }
         }
         if (slot) {
@@ -6523,8 +6584,10 @@ static int g_cs_n;  // (compute program table below)
 // In-place reboot (device.c backend_reset; GPU idle): drop what is keyed by guest addresses - programs by code
 // address (the old Prog / Pipe objects are leaked, so pipeline keys holding their pointers can't collide), compute
 // programs, shared copies - and the heap import: its pages are replaced (re-imported on first use).
+static void ind_reset(void);
 void vk_exec_reset(void) {
     translate_stop();
+    ind_reset();  // (a reboot: the game's argument blocks are elsewhere, checked again)
     memset(prog_tab, 0, sizeof prog_tab);
     memset(pipe_tab, 0, sizeof pipe_tab);
     pipe_tab_n = 0;
@@ -7046,7 +7109,14 @@ static void prep_job_run(void *a) {
     free(j);
     prep_pending--;
 }
+// At most PREP_IN_FLIGHT jobs queued or running (as Metal's g_prep_slots): enough to keep every worker busy, while
+// the translating thread waits for room. Unbounded, the whole list was queued within the first minutes (a record is up
+// to two jobs), so the start screen's bar (records done - jobs pending) sat at 0% until the queue nearly drained, and a
+// Skip left thousands of builds in the worker queue ahead of the game's own: a black screen at boot
+// (peiikai/LASRecomp#1145).
+enum { PREP_IN_FLIGHT = 32 };
 static void prep_job(void (*fn)(void *), void *arg) {
+    while (atomic_load(&prep_pending) >= PREP_IN_FLIGHT) { struct timespec ts = {0, 1000000}; nanosleep(&ts, NULL); }
     PrepJob *j = malloc(sizeof *j);
     j->fn = fn, j->arg = arg;
     prep_pending++;
@@ -7132,6 +7202,7 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
     vkey.flip_y = fkey.flip_y = (r->flags & SR_FLIP_Y) != 0;
     vkey.depth_minus_one = (r->flags & SR_DEPTH_MINUS_ONE) != 0;
     vkey.flip_x = fkey.flip_x = (r->flags & SR_FLIP_X) != 0;
+    vkey.no_push = fkey.no_push = (r->flags & SR_NO_PUSH) != 0;  // (push_split's variant)
     for (int i = 0; i < r->nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(r->attrib[i] & 0xFF);
     for (int i = 0; i < r->ncolor && i < 8; i++) if (r->color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(r->color[i]);
     uint64_t ck = prog_content_key(r->vs, r->fs, &vkey, &fkey);
@@ -7354,11 +7425,20 @@ static void gwp_note_dispatch(VkCommandBuffer cb) {
         uint64_t a = st.sbuf[5][i].addr, n = st.sbuf[5][i].size < GWP_MIN ? GWP_MIN : st.sbuf[5][i].size;
         if (!a) continue;
         gwc_note(cb, a, n, st.sbuf[5][i].size, &barrier);
+        uint64_t pending = vk_pending_seq(), done = vk_completed_seq();
         int j = 0;
         while (j < ngwp && !(gwp[j].addr == a && gwp[j].size >= n)) j++;
-        if (j < ngwp) continue;
+        if (j < ngwp) { gwp[j].seq = pending; continue; }  // (stored again: pending again)
+        if (ngwp == GWP_N) {  // (room from the ranges whose dispatches are done: their results into guest memory first)
+            gw_inval_done(done);
+            gmir_writeback();
+            gmir_merged_now();
+            int o = 0;
+            for (int q = 0; q < ngwp; q++) if (gwp[q].seq > done) gwp[o++] = gwp[q];
+            ngwp = o;
+        }
         if (ngwp == GWP_N) { gwp_full = true; break; }
-        gwp[ngwp].addr = a, gwp[ngwp++].size = n;
+        gwp[ngwp].addr = a, gwp[ngwp].size = n, gwp[ngwp++].seq = pending;
     }
     if (barrier) vk_full_barrier(cb);  // (the copies, before draws read them as uniforms)
 }
@@ -7375,11 +7455,40 @@ static void gwp_wait_k(int stage, const ShaderInfo *si, uint32_t kmask, bool no_
         VkDescriptorBufferInfo b;
         if (!no_copy && gwc_find(r.addr, size, &b)) continue;  // (bound to the GPU's copy: cbuf_info)
         if (gwc_on() && gmir_on() && !gmir_overlaps(r.addr, size)) continue;  // (the GPU can't have written it)
-        bool hit = gwp_full;
-        for (int j = 0; j < ngwp && !hit; j++) hit = r.addr < gwp[j].addr + gwp[j].size && gwp[j].addr < r.addr + size;
+        bool hit = gwp_full, old = false;
+        uint64_t done = vk_completed_seq(), pending = vk_pending_seq(), need = 0;  // (need: the newest submission stored there)
+        for (int j = 0; j < ngwp; j++)
+            if (r.addr < gwp[j].addr + gwp[j].size && gwp[j].addr < r.addr + size) {
+                if (gwp[j].seq > done) hit = true, need = gwp[j].seq > need ? gwp[j].seq : need;
+                else old = true;
+            }
+        if (hit && !gwp_full && need < pending) {
+            // (only dispatches of submissions already made: the one with the newest, waited for alone - the recording in
+            // progress isn't submitted, and the GPU is usually near its end. Adreno has a submission per list, and a list
+            // read what the one before had just stored: a full flush there cost ~4 ms a frame walking on a Retroid Pocket 6.)
+            { static int n; if (gw_log(&n)) LOG("[gw] frame %llu fs %016llx: stage %d cb%d %llx+%llu: stored in submission %llu (now %llu) - waiting for it\n", GW_AT(), stage, k,
+                                                 (unsigned long long)r.addr, (unsigned long long)size, (unsigned long long)need, (unsigned long long)pending); }
+            wait_why = "uniforms an earlier submission's dispatch writes";
+            vk_wait_seq(need);
+            done = vk_completed_seq();
+            hit = false, old = true;
+        }
+        static uint64_t merged;  // (the completed submission last merged here)
+        if (old && !hit && merged != done) {  // (only done dispatches stored there: their results into guest memory now, no wait)
+            merged = done;
+            gw_inval_done(done);
+            gmir_writeback();
+            gmir_merged_now();
+        }
         if (!hit) continue;
-        { static int n; if (gw_log(&n)) LOG("[gw] frame %llu fs %016llx: stage %d cb%d %llx+%llu: written by a dispatch not run yet - waiting\n", GW_AT(), stage, k,
-                                             (unsigned long long)r.addr, (unsigned long long)size); }
+        if (getenv("LARECOMP_LOG_GW")) {  // (why no copy: the newest copy holding it, from which submission)
+            static int n;
+            int c = -1;
+            for (int j = ngwc - 1; j >= 0 && c < 0; j--) if (r.addr >= gwc[j].addr && r.addr + size <= gwc[j].addr + gwc[j].size) c = j;
+            if (n++ < 200) LOG("[gw] frame %llu fs %016llx: stage %d cb%d %llx+%llu: written by a dispatch not run yet - waiting (%s %llu, now %llu; %d copies, %d pending ranges)\n", GW_AT(), stage, k,
+                               (unsigned long long)r.addr, (unsigned long long)size, c < 0 ? "no copy holds it; submission" : "newest copy from submission",
+                               (unsigned long long)(c < 0 ? 0 : gwc[c].seq), (unsigned long long)vk_pending_seq(), ngwc, ngwp);
+        }
         wait_why = "uniforms a dispatch writes";
         renderer_flush();
         gw_inval_done(vk_completed_seq());  // (non-coherent heap: the dispatches' writes, seen by the CPU)
@@ -7387,6 +7496,175 @@ static void gwp_wait_k(int stage, const ShaderInfo *si, uint32_t kmask, bool no_
     }
 }
 static void gwp_wait(int stage, const ShaderInfo *si) { gwp_wait_k(stage, si, ~0u, false); }
+
+// (push_split) Push constants are recorded from guest memory (draw_, "the promoted words"), but a uniform buffer inside
+// one of this submission's GPU copies of a dispatch's results is bound to that copy (cbuf_info): the GPU has those
+// results, guest memory has them only after a wait (renderer_flush writes them back). Without the indirect draws' waits
+// most of EoW's lit and shadow-casting draws read their promoted words from before the cascade dispatches (~105 draws a
+// frame on a Retroid Pocket 6: cast shadows and sun highlights gone; with the waits 2 programs still did). Does a draw's
+// promoted word lie in such a copy?
+static bool push_hits(const Prog *pr) {
+    if (!ngwc || g_interp_replaying) return false;
+    uint64_t seq = vk_pending_seq();
+    for (int sg = 0; sg < 2; sg++) {
+        const ShaderInfo *si = sg ? pr->fi : pr->vi;
+        for (int i = 0; i < si->npush; i++) {
+            Range r = st.ubuf[sg][si->push_cb[i] - 3];
+            if (!r.addr) continue;
+            uint64_t a = r.addr + si->push_off[i];
+            for (int j = 0; j < ngwc; j++)
+                if (gwc[j].seq == seq && a < gwc[j].addr + gwc[j].size && gwc[j].addr < a + 4) return true;
+        }
+    }
+    return false;
+}
+// Such a draw takes its program without promoted words (ShaderKey.no_push: the shader reads them from the bound buffer,
+// the GPU's copy), built once at first need and prepared from then on (SR_NO_PUSH in the player's own list); until it is
+// built, the draw waits for the GPU as the uniform reads do (gwp_wait), so its words come from guest memory with the results.
+// LARECOMP_VK_PUSH_SPLIT=0: always the wait.
+static bool push_split_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = getenv("LARECOMP_VK_PUSH_SPLIT"); on = !e || atoi(e) != 0; }
+    return on;
+}
+
+// (ind) EoW's GPU-culled instanced draws (~21 a frame) take their instance counts from culling dispatches just before.
+// Reading them on the CPU means waiting for the GPU mid-frame (renderer_flush, 3 batches a frame: 8-11 ms of a frame
+// on a Retroid Pocket 6, and the GPU idles while the rest is recorded). Instead the counts are copied on the GPU, from
+// where the dispatches wrote them (gwc_source), into an argument block of ours, and the draw is recorded as an indirect
+// draw. Only the instance count is the GPU's: the other words are read from guest memory at the draw (draw_ rebases the
+// index buffer, so the game's block can't be used as it is), which an address is checked for once with a wait: across
+// it only the instance count may change. The copies of a batch (the indirect draws up to the next dispatch) are made
+// together at its first draw, outside a pass. Metal draws these with the GPU's counts too (renderer.m indirect_gpu).
+// LARECOMP_VK_INDIRECT_GPU=0: the wait and a plain draw, as before.
+static bool ind_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_VK_INDIRECT_GPU");
+        on = game_other() && (!e || atoi(e) != 0);
+        LOG("[vk] indirect draws: %s\n", on ? "instance counts copied on the GPU (LARECOMP_VK_INDIRECT_GPU=0: read after a wait)"
+                                            : "read after a wait for the GPU");
+    }
+    return on;
+}
+#define IND_SLOTS 1024  // argument blocks of 32 bytes; a slot is reused once its last submission is done
+#define IND_BATCH 64
+#define IND_STREAM 0x10000  // (draw_) a per-instance stream of unknown size copied for a GPU count: this much (not seen)
+static VkBuffer ind_buf;
+static VmaAllocation ind_mem;
+static uint8_t *ind_ptr;
+static uint64_t ind_seq[IND_SLOTS];
+static unsigned ind_next;
+static uint64_t cs_gen;  // dispatches recorded so far: a prepared block holds the counts as of the dispatch before it
+static struct { const CmdRec *r; uint64_t gen; int slot; } ind[IND_BATCH];
+static int nind;
+static uint64_t ind_stat_gpu, ind_stat_wait, ind_stat_prep, ind_stat_split, ind_stat_stop[CMD_COUNT + 1];
+// (ind) Argument block addresses checked with a wait: 1 only the instance count changed across it, 2 more did (always waits)
+#define IND_SEEN 1024
+static struct { uint64_t at; uint8_t ok; } ind_seen[IND_SEEN];
+static int ind_seen_at(uint64_t args) {
+    for (int pass = 0; pass < 2; pass++) {
+        unsigned h = (unsigned)((args >> 2) * 2654435761u >> 7) & (IND_SEEN - 1);
+        for (int i = 0; i < IND_SEEN * 3 / 4; i++, h = (h + 1) & (IND_SEEN - 1))
+            if (!ind_seen[h].at || ind_seen[h].at == args) return (int)h;
+        memset(ind_seen, 0, sizeof ind_seen);  // (full: the game's blocks move as levels load; checked again as met)
+    }
+    return -1;
+}
+static bool ind_buffer(void) {
+    if (ind_buf) return true;
+    static bool failed;
+    if (failed) return false;
+    VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = IND_SLOTS * 32,
+                             .usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    // (coherent: the CPU writes the other words after the GPU's copy of the count may have run; no flush may write
+    // back a stale count)
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO, .requiredFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+                                  .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+    VmaAllocationInfo info;
+    if (vmaCreateBuffer(g_vk.vma, &bi, &ai, &ind_buf, &ind_mem, &info) != VK_SUCCESS) {
+        failed = true, ind_buf = VK_NULL_HANDLE;
+        LOG("[vk] indirect draws: no argument buffer: read after a wait\n");
+        return false;
+    }
+    ind_ptr = info.pMappedData;
+    return true;
+}
+static bool ind_stop(uint32_t op) {  // (the batch's scan ends here: GPU work or CPU writes that may change the counts)
+    switch (op) {
+    case CMD_END: case CMD_CLEAR_BUFFER: case CMD_DISPATCH: case CMD_DISPATCH_INDIRECT:
+    case CMD_COPY_BUFFER_TO_BUFFER: case CMD_COPY_TEXTURE_TO_BUFFER: case CMD_UPDATE_UNIFORM_BUFFER:
+    case CMD_WAIT_SYNC: case CMD_WAIT_EVENT:
+        return true;
+    default: return false;
+    }
+}
+static uint64_t ind_args(const CmdRec *r) { return r->op == CMD_DRAW_ELEMENTS_INDIRECT ? r->x[3] : r->x[1]; }
+typedef struct { uint64_t done, pending; VkCommandBuffer cb; int budget; } IndScan;
+// (ind_prepare) One indirect draw: its block, the GPU's count copied in. false: no slot free (the scan ends)
+static bool ind_add(IndScan *sc, const CmdRec *r) {
+    uint64_t args = ind_args(r);
+    int h = args ? ind_seen_at(args) : -1;
+    if (h < 0 || ind_seen[h].at != args || ind_seen[h].ok != 1) return true;  // (not checked yet, or more than the count changes)
+    const uint32_t *a = (const uint32_t *)(uintptr_t)args;
+    if (!g_vk.ind_first && a[r->op == CMD_DRAW_ELEMENTS_INDIRECT ? 4 : 3]) return true;
+    VkBuffer sb;
+    VkDeviceSize so;
+    if (!gwc_source(args + 4, 4, &sb, &so)) return true;  // (no GPU location for it: the wait)
+    int slot = (int)(ind_next % IND_SLOTS);
+    if (ind_seq[slot] > sc->done) return false;  // (every slot in flight: the rest wait)
+    ind_next++;
+    ind_seq[slot] = sc->pending;
+    if (!sc->cb) {
+        ind_stat_split += in_pass;
+        vk_end_pass();
+        sc->cb = vk_cmd();
+        vk_full_barrier(sc->cb);  // (the dispatches' writes, before the copies read them)
+    }
+    memset(ind_ptr + slot * 32, 0, 32);
+    VkBufferCopy c = {so, (VkDeviceSize)slot * 32 + 4, 4};
+    rec_CmdCopyBuffer(sc->cb, sb, ind_buf, 1, &c);
+    ind[nind].r = r, ind[nind].gen = cs_gen, ind[nind++].slot = slot;
+    return true;
+}
+// (ind_prepare) The records from p on, into the lists they call (EoW's frame list calls a small list between its
+// indirect draws: a scan ending there made a batch, and a pass end, per draw). false: the batch ends here.
+static bool ind_scan(IndScan *sc, uint64_t p, int depth) {
+    while (sc->budget-- > 0 && nind < IND_BATCH) {
+        const CmdRec *r = (const CmdRec *)(uintptr_t)p;
+        if (r->op == CMD_JUMP) { p = r->x[0]; continue; }
+        if (r->op == CMD_END) return depth > 0;  // (a called list's end: on after the call; the first list's: the batch's)
+        if (ind_stop(r->op)) { ind_stat_stop[r->op < CMD_COUNT ? r->op : CMD_COUNT]++; return false; }
+        if (r->op == CMD_CALL) {
+            const uint64_t *hs = (const uint64_t *)r->extra;
+            for (uint64_t i = 0; i < r->x[0]; i++)
+                if (depth >= 7 || !ind_scan(sc, hs[i], depth + 1)) return false;  // (as exec_list: 8 deep at most)
+        } else if ((r->op == CMD_DRAW_ELEMENTS_INDIRECT || r->op == CMD_DRAW_ARRAYS_INDIRECT) && !ind_add(sc, r)) return false;
+        p += r->size;
+    }
+    return false;
+}
+// (ind) At a batch's first draw: a block for each of its draws whose address was checked, the GPU's count copied in
+static void ind_prepare(const CmdRec *from) {
+    nind = 0;
+    if (!ind_buffer()) return;
+    ind_stat_prep++;
+    IndScan sc = {vk_completed_seq(), vk_pending_seq(), VK_NULL_HANDLE, 16384};
+    ind_scan(&sc, (uint64_t)(uintptr_t)from, 0);
+    if (sc.cb) vk_full_barrier(sc.cb);  // (the copies, before the draws read them)
+}
+// (ind) The block prepared for this draw, or -1
+static int ind_slot(const CmdRec *r) {
+    for (int i = 0; i < nind; i++) {
+        if (ind[i].r != r) continue;
+        if (ind[i].gen != cs_gen) return -1;
+        return ind[i].slot;
+    }
+    return -1;
+}
+// (draw_) The indirect draw's block: draw_ records it with the GPU's instance count (ind_draw_slot >= 0)
+static int ind_draw_slot = -1;
+static void ind_reset(void) { memset(ind_seen, 0, sizeof ind_seen); nind = 0; }
 
 static void dispatch_compute(uint32_t gx, uint32_t gy, uint32_t gz) {
     snap_reason = "compute"; snapshots_invalidate(NULL);
@@ -7492,12 +7770,12 @@ static bool topology(uint32_t mode, VkPrimitiveTopology *t, uint8_t *cls) {
 }
 
 // The draw's state as a variant record (shader_prep.h; as renderer.m: both backends record the same lines)
-static void rec_from_state(ShaderRec *r, bool flip_x, uint32_t mode) {
+static void rec_from_state(ShaderRec *r, bool flip_x, bool no_push, uint32_t mode) {
     memset(r, 0, sizeof *r);
     r->kind = 'G';
     r->vs = shader_stage_hash(&st.program->stages[0]);
     r->fs = shader_stage_hash(&st.program->stages[1]);
-    r->flags = (nvn_window_origin() == 0 ? SR_FLIP_Y : 0) | (nvn_depth_mode() == 0 ? SR_DEPTH_MINUS_ONE : 0) | (flip_x ? SR_FLIP_X : 0);
+    r->flags = (nvn_window_origin() == 0 ? SR_FLIP_Y : 0) | (nvn_depth_mode() == 0 ? SR_DEPTH_MINUS_ONE : 0) | (flip_x ? SR_FLIP_X : 0) | (no_push ? SR_NO_PUSH : 0);
     r->nattrib = (uint8_t)(st.nattrib < 16 ? st.nattrib : 16);
     memcpy(r->attrib, st.attrib, sizeof r->attrib[0] * r->nattrib);
     r->nstream = (uint8_t)(st.nstream < 16 ? st.nstream : 16);
@@ -7994,7 +8272,23 @@ static void draw_(CmdRec *r, bool indexed) {
         if (!pr || atomic_load(&pr->state) != 1) { SKIP(!pr ? SK_NO_STAGES : atomic_load(&pr->state) == 2 ? SK_PROG_FAILED : SK_PROG_BUILDING); return; }
     }
     ring_split();  // (before anything of this draw is recorded, as the waits)
+    bool push_wait = false;  // (push_split: promoted words a dispatch has just written on the GPU)
+    if ((pr->vi->npush || pr->fi->npush) && push_hits(pr)) {
+        Prog *np = NULL;
+        ShaderKey v2 = vkey, f2 = fkey;
+        if (push_split_on()) {
+            v2.no_push = f2.no_push = 1;
+            np = get_program(st.program, &v2, &f2);
+        }
+        if (np && atomic_load(&np->state) == 1) pr = np, vkey = v2, fkey = f2;
+        else push_wait = true;
+    }
     gwp_wait(0, pr->vi), gwp_wait(1, pr->fi);  // (before anything of this draw is recorded: the wait submits)
+    if (push_wait && push_hits(pr)) {  // (the variant isn't built yet: as gwp_wait, guest memory with the results)
+        wait_why = "push constants a dispatch writes";
+        renderer_flush();
+        gw_inval_done(vk_completed_seq());
+    }
     g_mirror_w = 0;
     extern float renderer_ao_blur_scale(NvnTexture *t);
     g_ao_taps = pr->fi->uses_ao_taps && st.rt.ncolor ? renderer_ao_blur_scale(st.rt.color[0]) : 0;
@@ -8181,7 +8475,7 @@ static void draw_(CmdRec *r, bool indexed) {
         if (!pp) {
             if (shader_rec_recording()) {
                 ShaderRec rec;
-                rec_from_state(&rec, vkey.flip_x, mode);
+                rec_from_state(&rec, vkey.flip_x, vkey.no_push, mode);
                 shader_rec_note(&rec);
             }
             pp = prep_pipes_n ? PREP_GET(prep_pipes, ph) : NULL;  // prepared before the game
@@ -8191,7 +8485,7 @@ static void draw_(CmdRec *r, bool indexed) {
                 shader_first_visit("pipeline", vh, fh, ph);
                 if (prep_check_on()) {
                     ShaderRec rec;
-                    rec_from_state(&rec, vkey.flip_x, mode);
+                    rec_from_state(&rec, vkey.flip_x, vkey.no_push, mode);
                     prep_check(&k, vh, fh, &rec);
                 }
                 pp = calloc(1, sizeof *pp);
@@ -8520,7 +8814,7 @@ static void draw_(CmdRec *r, bool indexed) {
     for (int s = 0; s < 17; s++) {
         if (!(vl.used_streams & (1u << s))) continue;
         VkSpan sp;
-        if (s == ZERO_BINDING) {
+        if ((uint32_t)s == vl.zero_slot) {
             static const float zero[4] = {0, 0, 0, 1};
             sp = vk_transient_copy(zero, 16, 16);
         } else {
@@ -8541,6 +8835,10 @@ static void draw_(CmdRec *r, bool indexed) {
             }
             uint64_t stride = vl.stride[s], need;
             if (!stride) need = 256;
+            else if (vl.divisor[s] && ind_draw_slot >= 0) {  // (the count is the GPU's: the stream as bound)
+                need = v.size ? v.size : IND_STREAM;
+                { static int n; if (!v.size && n++ < 3) LOG("[vk] indirect draw: per-instance stream %d of unknown size copied (%u bytes)\n", s, IND_STREAM); }
+            }
             else if (vl.divisor[s]) need = ((uint64_t)base_inst + inst + vl.divisor[s] - 1) / vl.divisor[s] * stride + 256;
             else need = (uint64_t)max_index * stride + 256;
             if (v.size && need > v.size) need = v.size;
@@ -8555,7 +8853,13 @@ static void draw_(CmdRec *r, bool indexed) {
 
     if (prof) prof_vtx += SDL_GetTicksNS() - prof_t2_;
     // ---- draw
-    if (!use_index) rec_CmdDraw(cb, count, inst, first, base_inst);
+    if (ind_draw_slot >= 0) {  // (ind) the GPU's instance count, already in word 1 of the block (both layouts)
+        uint32_t *w = (uint32_t *)(ind_ptr + ind_draw_slot * 32);
+        VkDeviceSize off = (VkDeviceSize)ind_draw_slot * 32;
+        ind_seq[ind_draw_slot] = vk_pending_seq();  // (held until this submission is done)
+        if (!use_index) { w[0] = count, w[2] = first, w[3] = base_inst; rec_CmdDrawIndirect(cb, ind_buf, off); }
+        else { w[0] = icount, w[2] = 0, w[3] = (uint32_t)base_vertex, w[4] = base_inst; rec_CmdDrawIndexedIndirect(cb, ind_buf, off); }
+    } else if (!use_index) rec_CmdDraw(cb, count, inst, first, base_inst);
     else rec_CmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
     stat_draws++;
     cum_draws++;
@@ -9942,7 +10246,7 @@ static void exec_list(uint64_t handle, int depth) {
         case CMD_DISPATCH:
             if (g_interp_replaying) break;  // (a replayed frame: the frame's compute results are already there)
             dispatch_compute((uint32_t)r->x[0], (uint32_t)r->x[1], (uint32_t)r->x[2]);
-            cs_since_flush = true;
+            cs_since_flush = true, cs_gen++;
             break;
         case CMD_DRAW_ARRAYS: draw(r, false); break;
         case CMD_DRAW_ELEMENTS: draw(r, true); break;
@@ -9957,14 +10261,62 @@ static void exec_list(uint64_t handle, int depth) {
             uint64_t args = r->op == CMD_DRAW_ELEMENTS_INDIRECT ? r->x[3] : r->op == CMD_DRAW_ARRAYS_INDIRECT ? r->x[1] : r->x[0];
             if (!args) break;
             if (r->op == CMD_DISPATCH_INDIRECT && g_interp_replaying) break;
-            if (cs_since_flush && !g_interp_replaying) {
+            int slot = -1;  // (ind) the GPU's count in a block of ours, no wait
+            if (r->op != CMD_DISPATCH_INDIRECT && cs_since_flush && !g_interp_replaying && ind_on()) {
+                if ((slot = ind_slot(r)) < 0) ind_prepare(r), slot = ind_slot(r);
+                if (slot >= 0) ind_stat_gpu++; else ind_stat_wait++;
+            }
+            if (cs_since_flush && !g_interp_replaying && slot < 0) {
+                // (ind) an address not checked yet: its words before and after the wait (only the count may differ)
+                int h = r->op != CMD_DISPATCH_INDIRECT && ind_on() ? ind_seen_at(args) : -1;
+                uint32_t pre[5];
+                if (h >= 0) memcpy(pre, (const void *)(uintptr_t)args, sizeof pre);
                 wait_why = "indirect arguments";
                 renderer_flush();
                 gw_inval_done(vk_completed_seq());  // (non-coherent heap: the dispatches' writes, seen by the CPU)
+                if (h >= 0 && ind_seen[h].ok != 2) {
+                    const uint32_t *q = (const uint32_t *)(uintptr_t)args;
+                    int nw = r->op == CMD_DRAW_ELEMENTS_INDIRECT ? 5 : 4;
+                    bool other = false;
+                    for (int w = 0; w < nw; w++) if (w != 1 && q[w] != pre[w]) other = true;
+                    if (other) LOG("[vk] indirect draw %llx: more than its instance count changed across the wait: it waits from now on\n", (unsigned long long)args);
+                    ind_seen[h].at = args, ind_seen[h].ok = other ? 2 : 1;
+                }
+            }
+            {   // (ind, LARECOMP_LOG_INDIRECT=1) every 600 frames: draws with the GPU's count, draws that waited
+                static int lg = -1;
+                static uint64_t f0;
+                if (lg < 0) lg = getenv("LARECOMP_LOG_INDIRECT") != NULL;
+                if (lg && renderer_exec_frame() - f0 >= 600) {
+                    if (f0) {
+                        LOG("[vk] indirect draws in 600 frames: %llu with the GPU's count, %llu after a wait; %llu batches prepared (%llu ended a pass), scans ended at",
+                            (unsigned long long)ind_stat_gpu, (unsigned long long)ind_stat_wait, (unsigned long long)ind_stat_prep, (unsigned long long)ind_stat_split);
+                        for (int o = 0; o <= CMD_COUNT; o++) if (ind_stat_stop[o]) LOG(" op %d: %llu", o, (unsigned long long)ind_stat_stop[o]);
+                        LOG("\n");
+                    }
+                    f0 = renderer_exec_frame(), ind_stat_gpu = ind_stat_wait = ind_stat_prep = ind_stat_split = 0;
+                    memset(ind_stat_stop, 0, sizeof ind_stat_stop);
+                }
             }
             const uint32_t *a = (const uint32_t *)(uintptr_t)args;
             if (r->op == CMD_DISPATCH_INDIRECT) {
-                if (a[0] && a[1] && a[2]) dispatch_compute(a[0], a[1], a[2]), cs_since_flush = true;
+                if (a[0] && a[1] && a[2]) dispatch_compute(a[0], a[1], a[2]), cs_since_flush = true, cs_gen++;
+                break;
+            }
+            if (slot >= 0) {  // (ind) the words as guest memory has them now; draw_ records the GPU's count
+                CmdRec d = *r;
+                if (r->op == CMD_DRAW_ELEMENTS_INDIRECT) {
+                    uint32_t isz = r->x[1] == 0 ? 1 : r->x[1] == 1 ? 2 : 4;
+                    d.op = CMD_DRAW_ELEMENTS;
+                    d.x[0] = r->x[0], d.x[1] = r->x[1], d.x[2] = a[0], d.x[3] = r->x[2] + (uint64_t)a[2] * isz;
+                    d.x[4] = (uint64_t)(int64_t)(int32_t)a[3], d.x[5] = a[4], d.x[6] = 1;
+                } else {
+                    d.op = CMD_DRAW_ARRAYS;
+                    d.x[0] = r->x[0], d.x[1] = a[2], d.x[2] = a[0], d.x[3] = a[3], d.x[4] = 1;
+                }
+                ind_draw_slot = slot;
+                if (a[0]) draw(&d, r->op == CMD_DRAW_ELEMENTS_INDIRECT);
+                ind_draw_slot = -1;
                 break;
             }
             CmdRec d = *r;

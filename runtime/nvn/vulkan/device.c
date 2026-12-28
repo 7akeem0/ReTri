@@ -24,7 +24,7 @@
 #include "../shader_prep.h"
 #include "../interp.h"
 #include <pthread.h>
-#include <dirent.h>
+#include "../../platform/dirent_compat.h"  // (not <dirent.h>: long names on Windows)
 #ifdef __ANDROID__
 #include <sys/sysinfo.h>  // (android_import_ram_ok)
 #include "vk_compat.h"
@@ -410,6 +410,19 @@ void vk_log_memory(const char *why) {
             (unsigned long long)(mp->memoryHeaps[i].size >> 20), (unsigned long long)(b[i].budget >> 20),
             (unsigned long long)(b[i].usage >> 20), (unsigned long long)(b[i].statistics.allocationBytes >> 20),
             b[i].statistics.allocationCount);
+    // (Windows) commit charge: ours and the system's against its limit (RAM + page file), and the guest window's part
+    // (issue #244: the limit ran out after hours of play, then the desktop compositor crashed and the GPU timed out)
+    extern uint64_t kernel_heap_size(void);
+    PlatCommitStats c;
+    uint64_t t0 = plat_now_ns();
+    if (plat_commit_stats(&c, HEAP_BASE, HEAP_BASE + HEAP_MAX))
+        LOG("[mem] commit (%s): ours %llu MB (peak %llu), guest memory %llu MB of it (heap range %llu MB; the game's heap "
+            "is %llu MB), system %llu of %llu MB, first-touch commits refused %llu (error %llu) (%.1f ms)\n", why,
+            (unsigned long long)(c.process >> 20), (unsigned long long)(c.process_peak >> 20),
+            (unsigned long long)(c.guest >> 20), (unsigned long long)(c.guest_heap >> 20),
+            (unsigned long long)(kernel_heap_size() >> 20), (unsigned long long)(c.system >> 20),
+            (unsigned long long)(c.system_limit >> 20), (unsigned long long)c.failed, (unsigned long long)c.failed_error,
+            (plat_now_ns() - t0) / 1e6);
 }
 
 // ---- pipeline cache file
@@ -1177,6 +1190,8 @@ static void create_device(void) {
     b->depthBiasClamp = h->depthBiasClamp;
     b->depthClamp = h->depthClamp;
     g_vk.depth_clamp = h->depthClamp;
+    b->drawIndirectFirstInstance = h->drawIndirectFirstInstance;
+    g_vk.ind_first = h->drawIndirectFirstInstance;
     b->largePoints = h->largePoints;
     b->wideLines = h->wideLines;
     b->imageCubeArray = h->imageCubeArray;
@@ -2250,8 +2265,9 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         frames = 0;
         last_fps_time = now;
     }
-    static double mem_at = 60.0;  // (memory in steady state: a minute in, then every 10 minutes)
-    if (now >= mem_at) { vk_log_memory("playing"); mem_at = now + 600.0; }
+    static double mem_at = 60.0, mem_iv = -1;  // (memory in steady state: a minute in, then every 10 minutes)
+    if (mem_iv < 0) mem_iv = getenv("LARECOMP_MEM_LOG_S") && atof(getenv("LARECOMP_MEM_LOG_S")) > 0 ? atof(getenv("LARECOMP_MEM_LOG_S")) : 600.0;
+    if (now >= mem_at) { vk_log_memory("playing"); mem_at = now + mem_iv; }
 }
 
 // The game thread's side of a present: the frame counters and the per-frame hooks (input, pacing, test hooks).
@@ -2410,6 +2426,7 @@ bool ui_in_background(void) { return false; }
 // (ui_run's SDL_WaitEventTimeout). Issue #767.
 static bool SDLCALL background_watch(void *ud, SDL_Event *e) {
     (void)ud;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) vk_android_start_ok("the app went to the background");  // (android_driver.c)
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND && g_vk.dev) {
         vk_pipeline_cache_save();
         settings_save();
@@ -2515,6 +2532,9 @@ int ui_run(void) {
                 input_rumble_stop();
                 input_led_stop();
                 LOG("window closed\n");
+#ifdef __ANDROID__
+                vk_android_start_ok("quit");  // (here, not in backend_quit: that also runs from atexit, android_driver.c)
+#endif
                 backend_quit();  // (before exit(): see there)
                 exit(0);
             }

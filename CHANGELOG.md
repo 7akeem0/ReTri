@@ -54,6 +54,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   v26.3.0-R6") instead of its library file's name, and the advanced FPS overlay shows it too (from LAS Recomp).
 
 ### Fixed
+- Android and Linux: some models no longer draw with wrong colours or stray triangles on graphics drivers that
+  allow only 16 vertex input bindings, such as MaliSX2 on Mali phones.
+- Android, iPhone, iPad and Linux: Korean text no longer shows boxes or question marks when no Switch font was
+  imported, in the game and in the menus. ReTri now ships a Korean font for them. On Android the menus in
+  Chinese also no longer show question marks.
 - Windows: no more short dropouts in the game's sound. Tiny gaps of silence, about 35 a second, made it sound
   rough on some PCs.
 - Audio Output set to 5.1 no longer makes the game much quieter on stereo speakers and headphones: a device with
@@ -73,6 +78,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Linux, Android, iPhone, iPad and Windows 10, without the Switch fonts imported: in English, French, German,
   Italian, Spanish, Dutch and Portuguese the text is no longer about 10% wider than on the console, so long lines
   fit their boxes again instead of running over or breaking mid-word.
+- Windows (Intel and AMD graphics): the game uses up to about 1.7 GB less memory. It no longer reserves memory for
+  all of its heap at once, which on PCs with a small page file could run Windows out of memory after a few hours
+  and stop the game with a "device lost" error (#244).
 - Update is safer: a second copy of ReTri started during an update leaves it alone, an update stopped part-way is
   finished or undone at the next start, Update stays off until then, and on macOS an update waits for a data folder
   move. Quitting during a data folder move waits for it, and a second quit exits at once.
@@ -84,6 +92,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Sharp HUD: with Dynamic resolution at its top, SMAA works again. The upscaled image no longer picks up a thin
   line of old picture at its right and bottom edges, and Dynamic steps no longer cause a hitch on Mac (from LAS
   Recomp, peiikai/LASRecomp#1093 and peiikai/LASRecomp#1094).
+- Windows: ReTri no longer closes by itself when a folder it reads holds a file or folder with a very long name in
+  Japanese, Chinese or Korean (about 87 characters or more), such as the folder picked for the game files.
 
 ## [0.2.2] - 2026-12-11
 
