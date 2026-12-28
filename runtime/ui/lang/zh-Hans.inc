@@ -2225,6 +2225,8 @@
 {"Interface", "界面"},
 {"Notifications", "通知"},
 {"Choose which notifications are shown.", "选择要显示的通知。"},
+{"Check for ReTri Updates", "检查 ReTri 更新"},
+{"Checks GitHub releases for a new ReTri version on startup.", "启动时在 GitHub 发布页检查 ReTri 是否有新版本。"},
 {"Some", "部分"},
 {"Select All", "全选"},
 {"Turns every notification on.", "开启所有通知。"},

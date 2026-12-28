@@ -2225,6 +2225,8 @@
 {"Interface", "인터페이스"},
 {"Notifications", "알림"},
 {"Choose which notifications are shown.", "표시할 알림을 선택합니다."},
+{"Check for ReTri Updates", "ReTri 업데이트 확인"},
+{"Checks GitHub releases for a new ReTri version on startup.", "시작할 때 GitHub 릴리스에서 ReTri의 새 버전을 확인합니다."},
 {"Some", "일부"},
 {"Select All", "모두 선택"},
 {"Turns every notification on.", "모든 알림을 켭니다."},

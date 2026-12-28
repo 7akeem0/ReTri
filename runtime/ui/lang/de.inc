@@ -2225,6 +2225,8 @@
 {"Interface", "Oberfläche"},
 {"Notifications", "Benachrichtigungen"},
 {"Choose which notifications are shown.", "Wähle, welche Benachrichtigungen angezeigt werden."},
+{"Check for ReTri Updates", "Nach ReTri-Updates suchen"},
+{"Checks GitHub releases for a new ReTri version on startup.", "Sucht beim Start in den GitHub-Releases nach einer neuen ReTri-Version."},
 {"Some", "Einige"},
 {"Select All", "Alle auswählen"},
 {"Turns every notification on.", "Schaltet alle Benachrichtigungen ein."},
