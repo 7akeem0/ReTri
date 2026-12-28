@@ -2241,7 +2241,13 @@ static void df_restart(void) {
         return;
     }
     update_release_lock();  // (Windows: this process waits for the new one, which must find the update lock free)
+#ifdef _WIN32
+    SDL_HideWindow(g_launcher_win);  // (it waits all the while, and the new one has its own window)
+#endif
     rt_paths_restart();
+#ifdef _WIN32
+    SDL_ShowWindow(g_launcher_win);
+#endif
     snprintf(g_df_err, sizeof g_df_err, "%s", LN("Couldn't restart ReTri. Start it again to use the new folder."));
     g_df = DF_FAILED;
 #endif
