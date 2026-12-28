@@ -357,6 +357,12 @@ static void pick_device(void) {
 // The GPU's PCI-style vendor ID (0x5143 Qualcomm, 0x13B5 Arm, ...); 0 before a device is picked. Android's start
 // screen offers driver packages only on Adreno (runtime/ui/launcher.mm driver_rows).
 uint32_t vk_gpu_vendor(void) { return g_vk.phys ? g_vk.props.vendorID : 0; }
+// The GPU's name as its driver gives it ("Turnip Adreno (TM) 740"); "" before a device is picked. The FPS overlay
+// (exec.c) and Android's Vulkan driver row (launcher.mm driver_rows) show the same one.
+const char *vk_gpu_name(void) { return g_vk.phys ? g_vk.props.deviceName : ""; }
+// The driver's own version text ("Mesa 26.3.0-devel (git-a995eaeda4)"); "" when it gives none
+static char g_driver_info[VK_MAX_DRIVER_INFO_SIZE];
+const char *vk_driver_info(void) { return g_driver_info; }
 // Qualcomm's own Adreno driver, not a driver package (Turnip): on the Retroid Pocket 6 (Adreno 740, driver build
 // 69e13475cb, Vulkan 1.3.128) it hung the GPU a few seconds into play at the first draw of an effect shader, and ran
 // at 34 fps where Turnip ran 49-55. The start screen and the crash dialog point the player to a Turnip package.
@@ -1017,6 +1023,7 @@ static void create_device(void) {
                      have_eds3.extendedDynamicState3ColorBlendEnable, have_eds3.extendedDynamicState3ColorBlendEquation,
                      have_eds3.extendedDynamicState3ColorWriteMask);
 #endif
+        snprintf(g_driver_info, sizeof g_driver_info, "%s", drv.driverInfo);
         LOG("[vk] driver %s %s; graphics pipeline library: %s; vertex input dynamic state: %s; extended dynamic state 3: %s\n",
             drv.driverName, drv.driverInfo, gpl, vids_ext ? (have_vids.vertexInputDynamicState ? "yes" : "no") : "no extension",
             eds3);

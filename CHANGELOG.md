@@ -52,6 +52,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Settings > Interface: rows are the normal height, as on the other Settings pages (peiikai/LASRecomp#1028).
 - Processors with AVX-512 (AMD Ryzen 7000 and later, Intel 11th generation and some server chips): textures and 3D
   drawing take a little less processor time. Every other processor runs the game as before.
+- Android: Settings > System > Vulkan driver shows the driver package's name and version (for example "Turnip
+  v26.3.0-R6") instead of its library file's name, and the advanced FPS overlay shows it too (from LAS Recomp).
 
 ### Fixed
 - Android and Linux: some models no longer draw with wrong colours or stray triangles on graphics drivers that
