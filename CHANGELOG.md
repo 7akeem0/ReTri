@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   screen.
 - Android, iPhone and iPad: in Swordfighter Form the on-screen Y, X and A buttons show the sword, bow and bombs the
   HUD shows, instead of the wrong icons (#278).
+- The Quit question in the ReTri Menu opens with Cancel highlighted, so Enter or the controller's confirm button works
+  right away. No button was highlighted and they did nothing until a direction was pressed.
 - Windows (AMD): depth-only draws skip the fragment shader on AMD's driver, which in LAS Recomp ran smoother and
   hung the GPU less often. The first launch rebuilds some shaders once.
 - macOS and Linux: Audio > Output 5.1 now plays in 5.1. The menu sounds opened the audio device in stereo first,
