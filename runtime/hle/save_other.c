@@ -12,7 +12,7 @@
 // The images are found by a scan of the heap (their header, size, Ba and Pl chunks), again whenever the one kept is
 // no longer one (another save loaded, the object freed). Both main.bin sizes (0x9d70 in 1.0.x, 0xad80 in 1.1.0: a
 // bigger Ui chunk) lay them out so, with Pl at the same place.
-#include <dirent.h>
+#include "../platform/dirent_compat.h"  // (not <dirent.h>: long names on Windows)
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -46,7 +46,14 @@ static uint64_t find_live(void) {
     uint64_t heap = kernel_heap_size();
     if (heap < 0x100000) return 0;
     const uint8_t *h = (const uint8_t *)(uintptr_t)HEAP_BASE, *end = h + heap - 0x40000;
+    uint64_t run = (uint64_t)(uintptr_t)h;
     for (const uint8_t *q = h; q < end; q += 16) {
+        if ((uint64_t)(uintptr_t)q >= run) {  // (backed runs only: #244)
+            uint64_t a = plat_backed_run((uint64_t)(uintptr_t)q, (uint64_t)(uintptr_t)end, &run);
+            if (a >= (uint64_t)(uintptr_t)end) break;
+            q = h + ((a - (uint64_t)(uintptr_t)h + 15) & ~15ull);
+            if (q >= end) break;
+        }
         if (!is_image(q)) continue;
         uint32_t size = u32_at(q + 8);
         const uint8_t *b = q + size + TAIL, *c = b + size + TAIL;

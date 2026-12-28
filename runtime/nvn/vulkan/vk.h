@@ -26,6 +26,7 @@
 void vk_device_fault_report(void);
 #ifdef __ANDROID__
 void vk_android_load(void);  // android_driver.c: the Vulkan driver (a custom one through libadrenotools, or the system's)
+void vk_android_start_ok(const char *why);  // android_driver.c: no silent end of the driver package's start (the start check)
 #endif
 #define VK_CHECK(x) do { VkResult r_ = (x); if (r_ != VK_SUCCESS) { if (r_ == VK_ERROR_DEVICE_LOST) vk_device_fault_report(); \
     FATAL("%s failed: %d (%s:%d)\n", #x, r_, __FILE__, __LINE__); } } while (0)
@@ -65,6 +66,7 @@ typedef struct {
     // baked into each pipeline - fewer pipelines. Off: no extension / feature, or LARECOMP_VK_DYN_VERTEX=0.
     bool vids;
     bool depth_clamp;  // the depthClamp feature (EoW's nvnCommandBufferSetDepthClamp; exec.c PipeKey)
+    bool ind_first;  // drawIndirectFirstInstance: an indirect draw's first instance may be non-zero (exec.c ind_prepare)
     PFN_vkCmdSetVertexInputEXT set_vertex_input;
     // LARECOMP_VK_GPL_PROBE=1 only (exec.c gpl_probe, measurement): VK_EXT_graphics_pipeline_library enabled
     bool gpl_probe;

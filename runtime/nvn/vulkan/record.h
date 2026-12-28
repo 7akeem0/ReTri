@@ -46,6 +46,10 @@ void rec_UpdateDescriptorSets(uint32_t n, const VkWriteDescriptorSet *w);
 // ---- waits (any thread)
 uint64_t rec_submitted(void);          // the latest submission handed to the driver (the timeline value it signals)
 void rec_wait_submitted(uint64_t seq); // until the driver has submission seq (seq must have been passed to rec_QueueSubmit2)
+// Submissions counted with fences instead of g_vk.timeline (vk_fence_seq.h): the timeline is not signalled then
+bool rec_fences(void);
+uint64_t rec_fences_done(void);        // the latest submission the GPU finished; never blocks
+VkResult rec_fences_wait(uint64_t seq, uint64_t timeout_ns);  // (seq: rec_submitted() reached it)
 void rec_wait_presents(uint64_t n);    // until the recorder made n presents (rec_presents_queued() counts them)
 uint64_t rec_presents_queued(void);
 // Everything queued so far is recorded and submitted (the translating thread): before vkDeviceWaitIdle, before
@@ -87,6 +91,9 @@ void rec_CmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipeline 
 void rec_CmdBindPipelineObj(VkCommandBuffer cb, VkPipelineBindPoint bp, void *obj);  // (resolved by the resolver above)
 void rec_CmdDraw(VkCommandBuffer cb, uint32_t count, uint32_t inst, uint32_t first, uint32_t first_inst);
 void rec_CmdDrawIndexed(VkCommandBuffer cb, uint32_t count, uint32_t inst, uint32_t first, int32_t base_vertex, uint32_t first_inst);
+// (EoW's GPU-culled draws: one draw's arguments at buf + off, exec.c ind_prepare)
+void rec_CmdDrawIndirect(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off);
+void rec_CmdDrawIndexedIndirect(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off);
 void rec_CmdDispatch(VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z);
 void rec_CmdBindIndexBuffer(VkCommandBuffer cb, VkBuffer buf, VkDeviceSize off, VkIndexType type);
 void rec_CmdBindVertexBuffers(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBuffer *bufs, const VkDeviceSize *offs);
