@@ -131,6 +131,10 @@ jobs:
         run: |
           clang -O2 -pthread tools/test_condvar.c -o build/test-condvar
           build/test-condvar
+      - name: Folder listings (runtime/platform/dirent_compat.h)
+        run: |
+          clang -std=gnu11 -O1 -Wall tools/test_dirent_compat.c -o build/test-dirent-compat
+          build/test-dirent-compat build/dt
       - name: Soft page write tracking (a page armed again while a write waits for it)
         run: |
           clang -O2 -pthread tools/test_soft_tracking.c -o build/test-soft-tracking
@@ -157,6 +161,10 @@ jobs:
         run: DEPS="$HOME/sdl3" python3 tools/test_data_move.py
       - name: Saves files (export, import, backups, emulator folders, cut-off imports)
         run: DEPS="$HOME/sdl3" python3 tools/test_saves.py
+      - name: Vulkan constant stream binding (drivers with 16 vertex input bindings)
+        run: |
+          clang -std=gnu11 -Wall -Wextra -Iruntime/nvn/vulkan tools/test_vk_zero_binding.c -o build/test-vk-zero-binding
+          build/test-vk-zero-binding
       - name: Controller light colours
         run: |
           clang -std=gnu11 -O1 tools/test_led.c -lm -o build/test-led
@@ -201,6 +209,10 @@ jobs:
         run: python3 tools/test_vulkan_overlap.py
       - name: Vulkan synchronization failure regression
         run: python3 tools/test_vulkan_sync_errors.py
+      - name: Submissions counted with fences (Turnip on Android)
+        run: |
+          clang -std=gnu11 -O1 -pthread tools/test_vk_fence_seq.c -o build/test-vk-fence-seq
+          build/test-vk-fence-seq
       - name: BC texture decoder
         run: python3 tools/test_bc_decode.py
       - name: SIMD rounding and host-state regression
@@ -298,6 +310,10 @@ jobs:
         run: |
           clang -O2 -pthread tools/test_condvar.c -o build/test-condvar
           build/test-condvar
+      - name: Folder listings (runtime/platform/dirent_compat.h)
+        run: |
+          clang -std=gnu11 -O1 -Wall tools/test_dirent_compat.c -o build/test-dirent-compat
+          build/test-dirent-compat build/dt
       - name: Soft page write tracking (a page armed again while a write waits for it)
         run: |
           clang -O2 -pthread tools/test_soft_tracking.c -o build/test-soft-tracking
@@ -471,6 +487,10 @@ jobs:
           clang -std=gnu11 -O1 -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -DWIN32_LEAN_AND_MEAN -DNOMINMAX \
             tools/test_windows_lazy_commit.c -lwinmm -lole32 -lshell32 -o build/test-lazy-commit.exe
           build/test-lazy-commit.exe
+      - name: Folder listings with names over 259 UTF-8 bytes (mingw's readdir ended the program)
+        run: |
+          clang -std=gnu11 -O1 -Wall tools/test_dirent_compat.c -o build/test-dirent-compat.exe
+          build/test-dirent-compat.exe build/dt
       - name: Windows session log regression
         run: python tools/test_windows_logs.py
         env:
@@ -595,6 +615,10 @@ jobs:
           clang -pthread -std=gnu11 -O1 -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -DWIN32_LEAN_AND_MEAN -DNOMINMAX \
             tools/test_windows_lazy_commit.c -lwinmm -lole32 -lshell32 -o build/test-lazy-commit.exe
           build/test-lazy-commit.exe
+      - name: Folder listings with names over 259 UTF-8 bytes (mingw's readdir ended the program)
+        run: |
+          clang -std=gnu11 -O1 -Wall tools/test_dirent_compat.c -o build/test-dirent-compat.exe
+          build/test-dirent-compat.exe build/dt
       - name: Windows session log regression
         run: python tools/test_windows_logs.py
         env:

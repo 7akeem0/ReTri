@@ -324,7 +324,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_DEMOTE` | 0 | Android, a driver used as Vulkan 1.1 or 1.2: leave a shader's `discard` as it is there (the pixel ends) instead of a demote (peiikai/LASRecomp#1022). |
 | `LARECOMP_VK_DYN_RENDER` | 0 | Android: Vulkan 1.0's render passes and framebuffers instead of dynamic rendering, as on drivers without it. |
 | `LARECOMP_VK_SYNC2` | 0 | Android: Vulkan 1.0's barriers and submissions instead of synchronization2, as on drivers without it. |
-| `LARECOMP_VK_TIMELINE` | 0 | Android: a fence for each submission instead of a timeline semaphore, as on drivers without them. |
+| `LARECOMP_VK_TIMELINE` | 0 | Android: a fence for each submission instead of a timeline semaphore, as on drivers without them. On Turnip add `LARECOMP_VK_FENCES=0`, or its own fences do the counting and this path isn't used. |
 | `LARECOMP_VK_MIRROR_CLAMP` | 0 | Android: samplers that mirror once and clamp use mirrored repeat, as on drivers without mirror clamp to edge. |
 | `LARECOMP_VK_EDS` | 0 | Android: depth, stencil and rasterizer state in each pipeline instead of set per draw, as on drivers without extended dynamic state. |
 | `LARECOMP_VK_PIPELINE_CACHE` | 0 | Start with an empty Vulkan pipeline cache (the saved one is written over as usual). The Android emulator hangs loading a large one. |
@@ -337,6 +337,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_PUSH_CB` | 0 / 1 | Hot constant buffer words as push constants. Default on for Mali and Adreno. |
 | `LARECOMP_VK_INLINE_C1` | 0 / 1 | Inline constant buffer 1 into shaders. Default on for Mali and Adreno. |
 | `LARECOMP_VK_SPLIT_BARRIER` | 0 / 1 | Split pass barriers. Default on for Mali. |
+| `LARECOMP_VK_ZERO_BINDING` | 16 | Put unbound vertex attributes' constant stream in binding 16 on any driver. By default a driver that allows only 16 vertex input bindings (`maxVertexInputBindings`, MaliSX2 0.7.0) gets it in the highest binding each draw leaves free. |
 | `LARECOMP_VK_STACK_ARRAYS` | 0 / 1 | Shader branch stacks as arrays (1) or variables (0). Default variables on Intel, arrays elsewhere. |
 | `LARECOMP_VK_PLACEHOLDER_COLOR` | 0 / 1 | Add a placeholder colour attachment to depth-only passes. Default on for Intel. |
 | `LARECOMP_VK_HEAP_DMABUF` | 0 / 1 | Guest heap as driver memory (Linux). Default on for RADV and PanVK. |
@@ -347,6 +348,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_CPU_BC` | 1 | Decode BC textures on the CPU even where the driver lists them (tests the path used on drivers without BC4, BC5 or BC7, issue #693). |
 | `LARECOMP_VK_PRETRANSFORM` | 0 | Android: hand the system landscape window images to turn, instead of drawing them in the panel's own orientation (pre-rotation, the default). |
 | `LARECOMP_VK_RECORDER` | 0 / 1 | Record Vulkan commands on a separate thread. Default on, except on Mali. |
+| `LARECOMP_VK_FENCES` | 0 / 1 | Track finished GPU work with one fence per submission instead of a timeline semaphore. Default on for Turnip on Android, whose timeline checks can wait for the GPU. |
 | `LARECOMP_VK_PIPELINE_BINARY` | 0 / 1 | Our own pipeline binaries cache. Default on for AMD drivers only. |
 | `LARECOMP_VK_DYN_VERTEX` | 0 | Keep the vertex layout in each pipeline instead of dynamic vertex input. |
 | `LARECOMP_VK_OPT_FS` | 0 / 1 | Run spirv-opt on fragment and compute shaders. Default on for Mali. |

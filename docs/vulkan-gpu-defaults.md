@@ -26,6 +26,7 @@ timings in Tested on were measured in Link's Awakening. Re-check a default on Eo
 | 1x1x1 compute workgroups packed into 64-wide ones (when they share nothing) | Adreno, Mali | Turnip 26.2, Adreno 650: the field's 30x17 tile pass 1.01 -> 0.11 ms; Tail Cave at 720p 14.1 -> 12.4 ms | | `LARECOMP_VK_CS_FOLD` |
 | Late depth in fragment shaders that can discard (`gl_FragDepth = gl_FragCoord.z`: the depth test after the discard) | Turnip on Adreno 7xx and later | Turnip, Adreno 740 (Retroid Pocket 6): black specks along alpha-tested edges without it; the 650 is fine. Untested in EoW | #836 | `LARECOMP_VK_LATE_DEPTH` |
 | Split pass barriers | Mali | PanVK | | `LARECOMP_VK_SPLIT_BARRIER` |
+| Unbound vertex attributes' constant stream in the highest binding a draw leaves free, not binding 16 | Drivers that allow only 16 vertex input bindings (`maxVertexInputBindings`) | Found in ReAwakening (peiikai/LASRecomp#1067) on MaliSX2 0.7.0 (Arm r44p1), Mali-G68: wrong colours and stray triangles. Not yet tested in ReTri | | `LARECOMP_VK_ZERO_BINDING=16` |
 | Command buffers release their memory at each begin (a memory leak without it) | Arm's driver (not PanVK) | libmali g29p1 (Mali-G610, RK3588) | | `LARECOMP_VK_CB_RELEASE` |
 | Command buffers reset as soon as their submission completes (their shader scratch memory is otherwise kept per slot: out of memory on 4 GB) | PanVK | PanVK 25.2.7 (Mali-G610, RK3588), 26.2.4 (Indiedroid Nova 4 GB, RK3588S) | | `LARECOMP_VK_CB_EARLY_RESET` |
 | Branch stacks as variables instead of arrays | Intel | | #462 | `LARECOMP_VK_STACK_ARRAYS=1` gives arrays |
@@ -37,6 +38,7 @@ timings in Tested on were measured in Link's Awakening. Re-check a default on Eo
 | fmin / fmax / saturate as the GPU's min / max / clamp | Android (every GPU) | Turnip and Qualcomm's driver (Adreno 830), in LASRecompAndroid | | `LARECOMP_VK_FAST_MINMAX` |
 | ASTC textures decoded on the CPU | Android emulator (MoltenVK driver) | API 35 image on an M3 Max | | `LARECOMP_VK_CPU_ASTC` |
 | Shader memory through copies (no heap import) | drivers without `VK_EXT_external_memory_host` | PanVK | #556 | none (automatic) |
+| Finished submissions counted with fences instead of a timeline semaphore (Mesa before October 2026 waits for the GPU whenever that timeline is checked, so CPU and GPU took turns) | Turnip on Android | Turnip 26.3.0 R6, Adreno 740, in LAS Recomp: CPU part of a Field frame 15.7 -> 5.7 ms, 60 fps instead of the 30 fps mode | | `LARECOMP_VK_FENCES` |
 
 Notes:
 

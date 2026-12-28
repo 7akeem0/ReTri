@@ -9,7 +9,7 @@
 #include "recolour.h"
 #include "tex_hash.h"
 
-#include <dirent.h>
+#include "../platform/dirent_compat.h"  // (not <dirent.h>: long names on Windows)
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
