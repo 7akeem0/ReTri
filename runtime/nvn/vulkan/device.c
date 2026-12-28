@@ -949,6 +949,8 @@ static void create_device(void) {
     b->depthBiasClamp = h->depthBiasClamp;
     b->depthClamp = h->depthClamp;
     g_vk.depth_clamp = h->depthClamp;
+    b->drawIndirectFirstInstance = h->drawIndirectFirstInstance;
+    g_vk.ind_first = h->drawIndirectFirstInstance;
     b->largePoints = h->largePoints;
     b->wideLines = h->wideLines;
     b->imageCubeArray = h->imageCubeArray;

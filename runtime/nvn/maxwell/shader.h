@@ -45,6 +45,9 @@ typedef struct {
                             // after flip_y: keys without it hash as before - shader caches stay valid.)
     uint32_t vs_out_mask;   // fragment: varyings the vertex shader provides
     uint8_t glsl;           // emit Vulkan GLSL (see the contract above) instead of MSL
+    uint8_t no_push;        // (GLSL) no constant buffer words as push constants (exec.c push_split: a draw whose words a
+                            // dispatch has just written on the GPU). In the padding after glsl: keys without it hash
+                            // as before.
     uint16_t stencil_slots; // fragment (MSL): texture slots 0-15 bound as a depth / stencil texture's stencil (the
                             // texture or its view in stencil mode): read as integers. (In the padding after glsl:
                             // keys without it hash as before.)

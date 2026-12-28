@@ -58,6 +58,7 @@ typedef struct {
     // baked into each pipeline - fewer pipelines. Off: no extension / feature, or LARECOMP_VK_DYN_VERTEX=0.
     bool vids;
     bool depth_clamp;  // the depthClamp feature (EoW's nvnCommandBufferSetDepthClamp; exec.c PipeKey)
+    bool ind_first;  // drawIndirectFirstInstance: an indirect draw's first instance may be non-zero (exec.c ind_prepare)
     PFN_vkCmdSetVertexInputEXT set_vertex_input;
     // LARECOMP_VK_GPL_PROBE=1 only (exec.c gpl_probe, measurement): VK_EXT_graphics_pipeline_library enabled
     bool gpl_probe;
