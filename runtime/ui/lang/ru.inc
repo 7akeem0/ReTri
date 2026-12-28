@@ -2237,6 +2237,8 @@
 {"Interface", "Интерфейс"},
 {"Notifications", "Уведомления"},
 {"Choose which notifications are shown.", "Выберите, какие уведомления показывать."},
+{"Check for ReTri Updates", "Проверять обновления ReTri"},
+{"Checks GitHub releases for a new ReTri version on startup.", "При запуске проверяет наличие новой версии ReTri в релизах на GitHub."},
 {"Some", "Некоторые"},
 {"Select All", "Выбрать все"},
 {"Turns every notification on.", "Включает все уведомления."},

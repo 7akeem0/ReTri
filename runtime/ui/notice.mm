@@ -393,6 +393,11 @@ void interface_draw(float scale) {
     if (opt_toggle("Skip ReTri Menu", &g_settings.skip_menu, false, "Goes straight into the game when you launch ReTri."))
         settings_save();
     if (opt_item_nav_focused() || ImGui::IsItemHovered()) show_kinds = false;
+    // (off: no check at launch, as LARECOMP_NO_UPDATE_CHECK - launcher.mm)
+    if (opt_toggle("Check for ReTri Updates", &g_settings.check_updates, true,
+                   "Checks GitHub releases for a new ReTri version on startup."))
+        settings_save();
+    if (opt_item_nav_focused() || ImGui::IsItemHovered()) show_kinds = false;
 #if !defined(__ANDROID__) && !PLAT_IOS
     // Discord Rich Presence (runtime/discord.c; from LAS, user 2026-12-06): off clears it at once
     if (opt_toggle("Enable Discord Rich Presence", &g_settings.discord_presence, true,

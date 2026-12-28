@@ -2237,6 +2237,8 @@
 {"Interface", "Interface"},
 {"Notifications", "Meldingen"},
 {"Choose which notifications are shown.", "Kies welke meldingen worden getoond."},
+{"Check for ReTri Updates", "Controleren op ReTri-updates"},
+{"Checks GitHub releases for a new ReTri version on startup.", "Controleert bij het opstarten de GitHub-releases op een nieuwe versie van ReTri."},
 {"Some", "Enkele"},
 {"Select All", "Alles selecteren"},
 {"Turns every notification on.", "Zet alle meldingen aan."},

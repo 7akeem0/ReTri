@@ -2237,6 +2237,8 @@
 {"Interface", "インターフェース"},
 {"Notifications", "通知"},
 {"Choose which notifications are shown.", "表示する通知を選びます。"},
+{"Check for ReTri Updates", "ReTriのアップデートを確認"},
+{"Checks GitHub releases for a new ReTri version on startup.", "起動時にGitHubのリリースでReTriの新しいバージョンを確認します。"},
 {"Some", "一部"},
 {"Select All", "すべて選択"},
 {"Turns every notification on.", "すべての通知をオンにします。"},

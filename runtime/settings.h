@@ -62,6 +62,7 @@ typedef struct {
     int fps_corner;      // FPS_* (not off): the corner Show FPS goes back to when turned on (the menu's Position row)
     bool skip_menu;      // Interface > Skip ReTri Menu: launching goes straight into the game (ui/launcher.mm)
     bool notify_devices; // Interface > Notifications: a pop-up when a controller connects / disconnects (ui/notice.mm)
+    bool check_updates;  // Interface > Check for ReTri Updates: the start screen's update check (ui/launcher.mm)
     bool discord_presence; // Interface: Discord Rich Presence, "Playing ReTri" on Discord (runtime/discord.c)
     bool fps_advanced;   // Show advanced information: the frame rate counter as a developer overlay (menu.mm perf_overlay)
     int dpad_mode;       // DPAD_*: what the d-pad (and arrow keys) do in play: nothing, items (runtime/hle/dpad_items.c), move Link
