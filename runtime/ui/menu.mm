@@ -1140,7 +1140,7 @@ static void ask_popup(float scale) {
             done = true;
             set_open(false);
         }
-#if !PLAT_IOS  // (iPhone / iPad apps don't quit themselves)
+#if !PLAT_TOUCH  // (phone apps don't quit themselves)
         ImGui::SameLine();
         if (ImGui::Button(L("Quit"), bs)) {
             LOG("[menu] quit: to the desktop\n");
