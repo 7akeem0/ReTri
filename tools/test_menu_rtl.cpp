@@ -2,6 +2,7 @@
 // rebuilt with the letters in them. Run by tools/test_menu_rtl.py with a Latin font and one with the joined forms.
 #include <float.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string>
 #include <vector>
 
