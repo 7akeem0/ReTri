@@ -130,12 +130,9 @@ enum { BAR_SETTINGS, BAR_COSMETICS, BAR_RANDO, BAR_WARP, BAR_EDITOR, BAR_CHEATS,
 static std::atomic<int> g_page{-1};  // the entry whose page is open (-1: the bar alone)
 static int g_bar_cur;  // the bar's cursor (render thread)
 static void page_open(int page);
-// Another game on the engine: the bar without LA's own pages (Cosmetics, Randomizer read LA's state; Cheats and the
-// Save Editor have their own for EoW: cheats.mm, save_editor.mm) and without Reset
-static bool bar_shown(int e) {
-    if (e == BAR_RANDO && !RANDO_ON) return false;  // (waiting for the EoW randomizer: runtime/rando.h)
-    return !game_other() || e != BAR_RESET;  // (EoW's Cosmetics: its own rows, tab_cosmetics_other)
-}
+// Every entry but the Randomizer (waiting for the EoW randomizer: runtime/rando.h). EoW's Cosmetics, Cheats and Save
+// Editor have their own rows (tab_cosmetics_other, cheats.mm, save_editor.mm)
+static bool bar_shown(int e) { return e != BAR_RANDO || RANDO_ON; }
 extern "C" bool cheats_other_ready(void);  // runtime/hle/cheats_other.c
 extern "C" bool save_editor_ready(void);   // save_editor.mm (a save in play it can edit)
 static bool page_needs_save(int page) {  // (Warp, the Save Editor and Cheats)

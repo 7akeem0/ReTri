@@ -22,6 +22,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   default; turn it off in Settings > Interface > Enable Discord Rich Presence.
 - Quit > Return to Launcher: back to the start screen without closing the app, to change settings, mods or saves and
   play again, as in ReAwakening (#335). Phones and tablets have it too.
+- Reset in the in-game menu, as in ReAwakening: starts the game again from its opening without closing the app. It asks
+  first, as progress since the last save is lost.
 - Settings > Video > Bloom: Off removes the glow around bright lights and surfaces (#230). On by default.
 - Settings > Interface > Skip ReTri Menu: launching goes straight into the game, after the shader preparation.
   The start screen still shows when it has something to set up or ask, and with Quit > Return to Launcher. Off
