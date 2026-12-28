@@ -502,6 +502,7 @@
 {"On My iPhone", "На iPhone"},
 {"Switch fonts", "Шрифты Switch"},
 {"Couldn't restart ReTri. Start it again to use the new folder.", "Не удалось перезапустить ReTri. Запустите его снова, чтобы использовать новую папку."},
+{"Couldn't restart ReTri. Start it again to play.", "Не удалось перезапустить ReTri. Запустите его снова, чтобы играть."},
 {"Moving your data", "Перенос данных"},
 {"Data folder", "Папка данных"},
 {"SD card", "SD-карта"},

@@ -63,6 +63,7 @@ extern "C" {
 #include "build_cache.h"
 #include "game_addresses.h"
 #include "gamelib.h"
+#include "gamelib_reload.h"
 #include "iosexport.h"
 #include "romfs_build.h"
 #ifdef __ANDROID__
@@ -688,13 +689,14 @@ static void start_background_prep(void) {
     pthread_create(&th, NULL, [](void *) -> void * { prepare_shaders(true); g_bg_prep = false; return NULL; }, NULL);
     pthread_detach(th);
 }
-// Before the game files change (setup, delete): the background preparation stops reading them
+// Before the game files change (setup, delete): the background preparation stops reading them, and the game code a game
+// played before this start screen loaded is let go of (PLAY then restarts the app: play_restart)
 static void bg_movie_stop(void);
 static void stop_background_prep(void) {
     bg_movie_stop();  // (the title movie behind the start screen reads them too)
-    if (!g_bg_prep) return;
-    g_prep_skip = 1;
+    if (g_bg_prep) g_prep_skip = 1;
     while (g_bg_prep) SDL_Delay(5);
+    gamelib_unload();
 }
 
 static float extract_progress(void) {
@@ -2684,6 +2686,24 @@ extern "C" bool launcher_play_prepare(const char *root) {
 }
 static bool g_autoplay, g_cli_play;  // (PLAY on the first start screen; PLAY once a setup there is done)
 extern "C" void launcher_autoplay(void) { g_autoplay = g_cli_play = true; }
+// PLAY after the game files changed under a process that already ran a game: the app starts itself again and plays
+// (LARECOMP_RESTART_PLAY: runtime/main.c). Returns only when it couldn't.
+static void play_restart(SDL_Window *win) {
+    fprintf(stderr, "[launcher] PLAY: the game files changed since the last game: restarting to play\n");
+    settings_save();
+    setenv("LARECOMP_RESTART_PLAY", "1", 1);
+    update_release_lock();  // (as df_restart)
+#ifdef _WIN32
+    SDL_HideWindow(win);  // (this process waits for the new one, which has its own)
+#endif
+    rt_paths_restart();
+    unsetenv("LARECOMP_RESTART_PLAY");
+#ifdef _WIN32
+    SDL_ShowWindow(win);
+#endif
+    (void)win;
+    set_job(LN("Couldn't restart ReTri. Start it again to play."), true);
+}
 
 // --prepare [--game-files <folder>]: the setup without a window, for a launcher's own setup screen. The game files
 // copied from the folder (unless that version is set up already), the game code built if needed, the shaders
@@ -3115,6 +3135,11 @@ extern "C" void launcher_run(const char *root) {
         if (play && mods_page_busy()) {
             play = false, play_after_mods = true, page = MODS;
             fprintf(stderr, "[launcher] PLAY: waiting for the mod being added\n");
+        }
+        if (play && gamelib_needs_restart(g_root.c_str())) {  // (set up again since the last game: Return to Launcher)
+            play = false;
+            play_restart(win);  // (back here: it failed)
+            page = SETUP;
         }
         if (play) {
             menu_hint_arm();  // (how to open the menu: over the game once it's up)

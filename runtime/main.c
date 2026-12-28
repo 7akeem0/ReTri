@@ -545,9 +545,13 @@ int main(int argc, char **argv, char **envp) {
         else root = arg_root;
     }
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
+    // LARECOMP_RESTART_PLAY (set by the start screen, launcher.mm play_restart): PLAY was pressed, and this process is
+    // the restart it needed. What the command line asked of the first start (--game-files, --load-save) isn't repeated.
+    bool replay = getenv("LARECOMP_RESTART_PLAY") != NULL;
+    if (replay) unsetenv("LARECOMP_RESTART_PLAY"), unsetenv("LARECOMP_GAME_FILES"), unsetenv("LARECOMP_LAUNCHER_SETUP");
     {   // --load-save / LARECOMP_LOAD_SAVE: straight into a save (a bad or missing one: the normal start)
         extern bool load_save_prepare(void);
-        if (load_save_prepare()) skip_launcher = true;
+        if (!replay && load_save_prepare()) skip_launcher = true;
     }
     if (list_settings) {  // (--list-settings: the data folder's settings and this run's --set ones)
         char *t = settings_text();
@@ -611,6 +615,11 @@ int main(int argc, char **argv, char **envp) {
             extern void launcher_allow_menu_skip(void);
             launcher_allow_menu_skip();
         }
+    }
+    if (replay && !no_launcher) {
+        extern void launcher_autoplay(void);
+        LOG("[main] restarted to play\n");
+        skip_launcher = false, launcher_autoplay();
     }
     for (bool title = !skip_launcher;;) {
         if (title && no_launcher) {

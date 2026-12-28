@@ -502,6 +502,7 @@
 {"On My iPhone", "No Meu iPhone"},
 {"Switch fonts", "Fontes do Switch"},
 {"Couldn't restart ReTri. Start it again to use the new folder.", "Não foi possível reiniciar o ReTri. Abra de novo para usar a nova pasta."},
+{"Couldn't restart ReTri. Start it again to play.", "Não foi possível reiniciar o ReTri. Abra de novo para jogar."},
 {"Moving your data", "Movendo seus dados"},
 {"Data folder", "Pasta de dados"},
 {"SD card", "Cartão SD"},

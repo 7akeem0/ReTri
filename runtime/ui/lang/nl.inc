@@ -502,6 +502,7 @@
 {"On My iPhone", "Op mijn iPhone"},
 {"Switch fonts", "Switch-lettertypen"},
 {"Couldn't restart ReTri. Start it again to use the new folder.", "Kon ReTri niet herstarten. Start het opnieuw om de nieuwe map te gebruiken."},
+{"Couldn't restart ReTri. Start it again to play.", "Kon ReTri niet herstarten. Start het opnieuw om te spelen."},
 {"Moving your data", "Je gegevens verplaatsen"},
 {"Data folder", "Datamap"},
 {"SD card", "SD-kaart"},
