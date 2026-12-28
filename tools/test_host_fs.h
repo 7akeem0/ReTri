@@ -68,7 +68,7 @@ void rt_trace_dump(void) { abort(); }
 void warp_other_file_read(const char *p) { abort(); }  // (runtime/hle/warp_other.c)
 static int notices;  // save-failed warnings shown (fs.c tells the player once per run)
 void menu_save_failed(const char *folder) { notices++; }
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)  // (platform.h stubs it elsewhere)
 void plat_os_write(uint64_t addr, uint64_t size) { (void)addr; (void)size; }  // (fs.c's file reads: no soft write tracking here)
 #endif
 #include "../runtime/game_addresses.h"
