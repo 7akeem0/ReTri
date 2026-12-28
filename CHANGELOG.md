@@ -39,6 +39,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   move. Quitting during a data folder move waits for it, and a second quit exits at once.
 - Windows: ReTri no longer closes by itself when a folder it reads holds a file or folder with a very long name in
   Japanese, Chinese or Korean (about 87 characters or more), such as the folder picked for the game files.
+- Menus: "Delete game files" now opens its question with the controller's or keyboard's cursor on Cancel, and Back
+  closes the question first. The cursor was lost before, so the next press did nothing.
+- Start screen: on the System page, Up and Down move through the rows with a controller or keyboard, and deleting
+  the game files there no longer closes ReTri.
 
 ## [0.2.2] - 2026-12-11
 
