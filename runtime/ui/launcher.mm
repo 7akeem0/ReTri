@@ -2282,7 +2282,13 @@ static void df_restart(void) {
         return;
     }
     update_release_lock();  // (Windows: this process waits for the new one, which must find the update lock free)
+#ifdef _WIN32
+    SDL_HideWindow(g_launcher_win);  // (it waits all the while, and the new one has its own window)
+#endif
     rt_paths_restart();
+#ifdef _WIN32
+    SDL_ShowWindow(g_launcher_win);
+#endif
     snprintf(g_df_err, sizeof g_df_err, "%s", LN("Couldn't restart ReTri. Start it again to use the new folder."));
     g_df = DF_FAILED;
 #endif
@@ -2521,10 +2527,17 @@ static void driver_rows(void) {
 #endif
 
 static bool g_files_deleted;  // set here: the start screen goes back to setting the game files up
+static int g_delete_back = -1;  // the frame B / Esc closed the System tab's delete question (Settings stays open)
+// "Delete game files" and its question swap rows: the row just drawn takes the keyboard's / controller's cursor, which
+// was on a row that went away (the next A / Enter did nothing). The mouse and touch light up no row.
+static void swapped_row_focus(void) {
+    if (ImGui::GetCurrentContext()->NavCursorVisible) opt_focus_item();
+}
 // Settings > System, as the other tabs: option rows on the left, the selected row's description on the right
 static void prelaunch_tab(float sc) {
     static double gb = -1;
     static bool confirm_delete;
+    static bool to_cancel, to_delete;  // the question opened / closed: the cursor on Cancel / Delete game files
     if (gb < 0) gb = rt_game_files_size(g_root.c_str()) / 1e9;
     char gbs[32];
     snprintf(gbs, sizeof gbs, "%.1f GB", gb);
@@ -2546,10 +2559,13 @@ static void prelaunch_tab(float sc) {
 #endif
     static bool shot_del = getenv("LARECOMP_LAUNCHER_SHOT") && strstr(getenv("LARECOMP_LAUNCHER_SHOT"), ":askdelete");
     if (shot_del) confirm_delete = true, shot_del = false;  // (test: :askdelete)
+    if (confirm_delete && opt_pressed_back() && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
+        confirm_delete = false, to_delete = true, g_delete_back = ImGui::GetFrameCount();
     if (!confirm_delete) {
         if (opt_action("Delete game files", gbs, "Frees up the space ReTri's copy of the game files uses. Your saves "
                        "and settings stay.", true))
-            confirm_delete = true;
+            confirm_delete = to_cancel = true;
+        if (to_delete) to_delete = false, swapped_row_focus();
     } else {
         std::string d = L("Deletes the extracted game files now.");
         if (rt_dev_mode()) {  // (a source checkout: the files are the project's own extracted/)
@@ -2567,8 +2583,10 @@ static void prelaunch_tab(float sc) {
             set_job(ok ? LN("Game files deleted.") : LN("Couldn't delete the game files. They aren't in ReTri's data folder."),
                     !ok);
             g_files_deleted = true, gb = -1, confirm_delete = false;
+            to_delete = check_game_files(g_root).empty();  // (nothing deleted: still this page)
         }
-        if (opt_action("Cancel", "", "Keeps the game files.", true)) confirm_delete = false;
+        if (opt_action("Cancel", "", "Keeps the game files.", true)) confirm_delete = false, to_delete = true;
+        if (to_cancel) to_cancel = false, swapped_row_focus();
     }
 #if LARECOMP_IOSEXPORT
     {  // the iOS export's page opens from here (runtime/ui/ios_export_ui.mm)
@@ -3657,7 +3675,7 @@ extern "C" void launcher_run(const char *root) {
                 int cap_dev;
                 bind_capture_active(&cap_dev, NULL, NULL);
                 if (!popup && !typing && cap_dev < 0 && !controls_ui_took_back() && !rando_tab_took_back() && !interface_took_back() &&
-                    ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                    g_delete_back != ImGui::GetFrameCount() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
                     (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
                     back = true;
                 ImGui::PopFont();
@@ -3813,6 +3831,7 @@ extern "C" void launcher_run(const char *root) {
                 if (!job.empty()) ex_d += "\n\n" + shown(job) + (job_hint.empty() ? "" : ".\n" + shown(job_hint));
 
                 // the controller's cursor starts on the first row (not the X), a few frames while the window lays out
+                static bool to_cancel;  // (the delete question opened: the cursor on Cancel)
                 static int seen_frame = -10, focus_first;  // (not drawn last frame: the window has just opened)
                 if (seen_frame != ImGui::GetFrameCount() - 1) focus_first = 4;
                 seen_frame = ImGui::GetFrameCount();
@@ -3872,7 +3891,7 @@ extern "C" void launcher_run(const char *root) {
                     if (!g_confirm_delete) {
                         if (opt_action("Delete game files", gb, "Frees up the space ReTri's copy of the game files "
                                        "uses. Your saves and settings stay.", true))
-                            g_confirm_delete = true;
+                            g_confirm_delete = to_cancel = true;
                         first_row();
                     } else {
                         if (opt_action("Yes, delete them", gb, "Deletes the extracted game files now.", true)) {
@@ -3882,10 +3901,11 @@ extern "C" void launcher_run(const char *root) {
                             status = check_game_files(g_root);
                             if (ok) set_job(LN("Game files deleted."));
                             else set_job(LN("Couldn't delete the game files. They aren't in ReTri's data folder."), true);
-                            if (!status.empty()) bg_movie_stop(), g_bg = 0;
-                            g_confirm_delete = false, files_gb = -1;
+                            if (!status.empty()) g_files_deleted = true;  // (the background goes next frame: this one draws it)
+                            g_confirm_delete = false, files_gb = -1, focus_first = 1;
                         }
-                        if (opt_action("Cancel", "", "Keeps the game files.", true)) g_confirm_delete = false;
+                        if (opt_action("Cancel", "", "Keeps the game files.", true)) g_confirm_delete = false, focus_first = 1;
+                        if (to_cancel) to_cancel = false, swapped_row_focus();
                     }
                 }
 #ifdef __ANDROID__
@@ -3951,7 +3971,7 @@ extern "C" void launcher_run(const char *root) {
                 }
                 if (g_confirm_delete && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
                                          ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-                    g_confirm_delete = false;  // (B / Esc: back out of the question first)
+                    g_confirm_delete = false, focus_first = 1;  // (B / Esc: back out of the question first)
                 else if (!busy && !typing && g_df == DF_NONE && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
                                                                  ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
                     back = true;
