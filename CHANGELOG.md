@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Windows and Linux: the game no longer freezes for about a seventh of a second each time you come back outdoors,
+  such as when leaving a house. The world map picture it loads there is now unpacked on several processor cores
+  (#362).
 - Button prompts show the letters printed on Nintendo's SNES controller, not Xbox ones: its A and B, and X and Y, were
   the wrong way round in the prompts. The buttons themselves were right.
 - Android and Linux: some models no longer draw with wrong colours or stray triangles on graphics drivers that
