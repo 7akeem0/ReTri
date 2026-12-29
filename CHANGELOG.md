@@ -58,6 +58,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   v26.3.0-R6") instead of its library file's name, and the advanced FPS overlay shows it too (from LAS Recomp).
 
 ### Fixed
+- Windows and Linux: the game no longer freezes for about a seventh of a second each time you come back outdoors,
+  such as when leaving a house. The world map picture it loads there is now unpacked on several processor cores
+  (#362). Opening the map is quicker for the same reason.
+- Copying a save file that holds six saves copies all of them. One of the six came out empty in the copy, and the
+  game froze when that one was loaded. The original file was never changed.
+- When a save can't be written (a full disk, a folder that can't be written to), none of it lands and the last save
+  stays whole. Before, some of its files could still be replaced.
+- Button prompts show the letters printed on Nintendo's SNES controller, not Xbox ones: its A and B, and X and Y, were
+  the wrong way round in the prompts. The buttons themselves were right.
 - Android and Linux: some models no longer draw with wrong colours or stray triangles on graphics drivers that
   allow only 16 vertex input bindings, such as MaliSX2 on Mali phones.
 - Android, iPhone, iPad and Linux: Korean text no longer shows boxes or question marks when no Switch font was
@@ -71,10 +80,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   place with many new textures loads, such as at some statues (#274).
 - Dark bands no longer cross the picture in some lit rooms when the game draws at a low resolution, such as in a
   very small window.
-- Less stutter the first time some places and effects show: 509 more shader variants are prepared on the start
+- Less stutter the first time some places and effects show: 666 more shader variants are prepared on the start
   screen.
 - Android, iPhone and iPad: in Swordfighter Form the on-screen Y, X and A buttons show the sword, bow and bombs the
   HUD shows, instead of the wrong icons (#278).
+- The Quit question in the ReTri Menu opens with Cancel highlighted, so Enter or the controller's confirm button works
+  right away. No button was highlighted and they did nothing until a direction was pressed.
 - Windows (AMD): depth-only draws skip the fragment shader on AMD's driver, which in LAS Recomp ran smoother and
   hung the GPU less often. The first launch rebuilds some shaders once.
 - macOS and Linux: Audio > Output 5.1 now plays in 5.1. The menu sounds opened the audio device in stereo first,
@@ -98,6 +109,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   Recomp, peiikai/LASRecomp#1093 and peiikai/LASRecomp#1094).
 - Windows: ReTri no longer closes by itself when a folder it reads holds a file or folder with a very long name in
   Japanese, Chinese or Korean (about 87 characters or more), such as the folder picked for the game files.
+- Menus: "Delete game files" now opens its question with the controller's or keyboard's cursor on Cancel, and Back
+  closes the question first. The cursor was lost before, so the next press did nothing.
+- Start screen: on the System page, Up and Down move through the rows with a controller or keyboard, and deleting
+  the game files there no longer closes ReTri.
 
 ## [0.2.2] - 2026-12-11
 
