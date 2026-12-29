@@ -14,6 +14,9 @@ uint64_t plat_now_ns(void) {
     return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
 }
 int plat_cpu_count(void) { return 0; }
+#ifdef __linux__
+void plat_thread_default_core(void) {}  // (platform.h: inline elsewhere)
+#endif
 int SDL_GetNumLogicalCPUCores(void) { return 8; }
 static uint64_t noted;
 void slow_note_decode(uint64_t ns) { __atomic_fetch_add(&noted, ns, __ATOMIC_RELAXED); }
