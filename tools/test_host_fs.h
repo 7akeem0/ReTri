@@ -35,11 +35,19 @@ static ssize_t test_write(int fd, const void *p, size_t n, off_t off) {
     if (result > 0) written += (size_t)result;
     return result;
 }
+static const char *rename_fail;  // renames onto this path fail (Windows: replace_file doesn't use rename)
+static int rename_fail_all;      // (not only a working copy's: putting the last save back fails too)
+static int test_rename(const char *from, const char *to) {
+    if (rename_fail && !strcmp(to, rename_fail) && (rename_fail_all || strstr(from, ".pending"))) { errno = EACCES; return -1; }
+    return rename(from, to);
+}
 #define fsync test_sync
+#define rename test_rename
 #define pwrite test_write
 #include "../runtime/services/fs.c"
 #undef pwrite
 #undef fsync
+#undef rename
 const char *g_romfs_dir;
 int rt_romfs_files;
 uint64_t rt_romfs_bytes;
@@ -60,7 +68,7 @@ void rt_trace_dump(void) { abort(); }
 void warp_other_file_read(const char *p) { abort(); }  // (runtime/hle/warp_other.c)
 static int notices;  // save-failed warnings shown (fs.c tells the player once per run)
 void menu_save_failed(const char *folder) { notices++; }
-#ifdef __linux__
+#if defined(__linux__) || defined(_WIN32)  // (platform.h stubs it elsewhere)
 void plat_os_write(uint64_t addr, uint64_t size) { (void)addr; (void)size; }  // (fs.c's file reads: no soft write tracking here)
 #endif
 #include "../runtime/game_addresses.h"
@@ -73,6 +81,9 @@ static GameAddrs test_ga = {  // the 1.0.0 table, with the live save in host mem
 };
 const GameAddrs *g_ga = &test_ga;
 const GameVersion *game_version(void) { return NULL; }
+const char *rt_romfs_other;
+const char *game_other_release_of(const GameVersion *v) { return NULL; }
+const char *game_romfs_other_release(const GameVersion *v, const char *romfs_dir) { return NULL; }
 uint64_t game_romfs_bytes(const GameVersion *v) { return 0; }
 int game_romfs_files(const GameVersion *v) { return 0; }
 GameRomfsCheck *game_romfs_check_begin(const GameVersion *v) { return NULL; }

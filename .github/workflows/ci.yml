@@ -4,8 +4,8 @@
 # unless a Mac runner of our own is set (vars.MAC_RUNNER): GitHub bills a macOS minute as ten (docs/ci.md). Nothing
 # is published.
 # Feature tests that need no game files go in as steps here, not as workflows of their own.
-# Left out until they build again (each stubs runtime symbols that have moved since LAS Recomp): tools/test_save.py,
-# test_dynres.py, test_pace.py, test_shadow_map.py, test_active_pad.c. tools/test_gen_cpp.py needs game files.
+# Left out until they build again (each stubs runtime symbols that have moved since LAS Recomp):
+# tools/test_dynres.py, test_pace.py, test_shadow_map.py, test_active_pad.c. tools/test_gen_cpp.py needs game files.
 # By hand, every job (macOS and iOS too): gh workflow run ci.yml --ref <branch>
 name: CI
 on:
@@ -125,6 +125,8 @@ jobs:
           build/test-soft-tracking
       - name: Settings regression tests
         run: python3 tools/test_settings.py
+      - name: Save tests (a commit lands whole or not at all)
+        run: python3 tools/test_save.py
       - name: Game-files delete guard (links, outside the data folder)
         run: DEPS="$HOME/sdl3" python3 tools/test_delete_guard.py
       - name: Game-file links never change the player's files
@@ -287,6 +289,8 @@ jobs:
           build/test-soft-tracking
       - name: Settings regression tests
         run: python3 tools/test_settings.py
+      - name: Save tests (a commit lands whole or not at all)
+        run: python3 tools/test_save.py
       - name: Game-files delete guard (links, outside the data folder)
         run: DEPS="$HOME/sdl3" python3 tools/test_delete_guard.py
       - name: Game-file links never change the player's files
@@ -373,6 +377,8 @@ jobs:
         run: python3 tools/test_powerup_music.py
       - name: Settings regression tests
         run: python3 tools/test_settings.py
+      - name: Save tests (a commit lands whole or not at all)
+        run: python3 tools/test_save.py
       - name: Game-files delete guard (junctions, outside the data folder)
         run: python3 tools/test_delete_guard.py
       - name: Game-file links never change the player's files
@@ -608,6 +614,8 @@ jobs:
         run: python3 tools/test_powerup_music.py
       - name: Settings regression tests
         run: python3 tools/test_settings.py
+      - name: Save tests (a commit lands whole or not at all)
+        run: python3 tools/test_save.py
       - name: Game-files delete guard (links, outside the data folder)
         run: python3 tools/test_delete_guard.py
       - name: Game-file links never change the player's files
