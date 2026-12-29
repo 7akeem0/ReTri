@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Android with a Turnip driver: a better frame rate in places with a lot to draw, such as Hyrule Field. Every frame
+  waited for the graphics chip halfway through, and models that hadn't changed were copied again for every draw
+  (#371).
 - Windows and Linux: the game no longer freezes for about a seventh of a second each time you come back outdoors,
   such as when leaving a house. The world map picture it loads there is now unpacked on several processor cores
   (#362). Opening the map is quicker for the same reason.
