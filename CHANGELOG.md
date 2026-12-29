@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Fixed
+- Windows and Linux: the game no longer freezes for about a seventh of a second each time you come back outdoors,
+  such as when leaving a house. The world map picture it loads there is now unpacked on several processor cores
+  (#362). Opening the map is quicker for the same reason.
 - Copying a save file that holds six saves copies all of them. One of the six came out empty in the copy, and the
   game froze when that one was loaded. The original file was never changed.
 - When a save can't be written (a full disk, a folder that can't be written to), none of it lands and the last save
