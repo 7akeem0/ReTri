@@ -333,6 +333,101 @@ int main() {
     first("T_Save_00", {0x628, 0x628, ' ', 0x628, '.', '.', '.'});
     assert(passes == 1);
     assert(first("T_Message_USEU_00", {0x628, 0x628, ' ', 0x628, '.', '.', '.'}) == 3 && passes == 2);
+
+    // The entries of a list start at the same side as each other, whatever they say: "No" and "No way!"
+    struct Tree {
+        TextBox pane[8] = {};
+        int n = 0;
+        TextBox* add(const TextBox* parent, const char* name, float x = 0) {
+            TextBox* p = &pane[n++];
+            strcpy(p->name, name);
+            p->x = x;
+            p->kids = {&p->kids, &p->kids};
+            if (parent) put(p, parent);
+            return p;
+        }
+        static void put(TextBox* p, const TextBox* parent) {
+            ListNode* root = const_cast<ListNode*>(&parent->kids);
+            p->parent = parent;
+            p->link = {root->prev, root};
+            root->prev->next = &p->link;
+            root->prev = &p->link;
+        }
+    };
+    std::vector<u16> no = {0x628, 0x628}, no_way = {0x628, 0x628, '!'}, trails_off = {0x628, 0x628, '.', '.', '.'}, silent = {'.', '.', '.'}, latin = {'a', 'b', '!'};
+    // The text's right edge: each glyph is 1 wide
+    auto right = [&](const char* pane, const std::vector<u16>& text) {
+        float r = first(pane, text);
+        for (size_t i = 1; i < text.size(); i++) if (attrs[i].x > r) r = attrs[i].x;
+        return r + 1;
+    };
+    for (const char* pane : {"T_TextLeft_00", "T_TextCenter_00"}) {
+        // An answer: as far from the right edge of its button as it was from the left. The first button's pane is in its
+        // middle, the second reaches past it (Lueberry's is stretched)
+        for (int stretched : {0, 1}) {
+            Tree t;
+            auto *top = t.add(nullptr, "N_InOut_00"), *error = t.add(top, "N_Error_00"), *button = t.add(error, "W_Base_Inactive_00"), *group = t.add(error, "N_Disable_00");
+            t.add(group, "L_Icon_00");
+            Tree::put(&box, group);
+            box.origin = 1;
+            box.width = 10;
+            box.x = stretched ? -4 : -5;
+            float edge = stretched ? 8 : 10;
+            for (auto& text : {no, no_way, trails_off, silent}) assert(right(pane, text) == edge);
+            assert(first(pane, latin) == 0 && attrs[2].x == 2);
+            button->x = 1;
+            assert(right(pane, no) == edge + 2);
+            button->x = 0;
+            box.origin = 0, box.x += 5;  // the same place, given by the pane's middle or right edge
+            assert(right(pane, no) == edge);
+            box.origin = 2, box.x += 5;
+            assert(right(pane, no) == edge);
+            box.origin = 1, box.x -= 10;
+            // It ends at the middle of an icon in the button's corner
+            auto* icon = t.add(top, "L_ButtonInst_00", 3);
+            for (auto& text : {no, no_way, trails_off, silent}) assert(right(pane, text) == 3 - box.x);
+            icon->x = 9;
+            assert(right(pane, no) == edge);
+            // One as long as the button stays, and so does one the game centres
+            std::vector<u16> full(11, 0x628);
+            full.back() = '!';
+            assert(right(pane, full) == 11);
+            box.flags2 = 0;
+            assert(right(pane, no) == 2);
+            box.flags2 = 1;
+            // The price is at the right of an upgrade's button
+            t.add(group, "L_Cost_00", 5);
+            for (auto& text : {no, no_way, trails_off, silent}) assert(right(pane, text) == text.size());
+        }
+    }
+    // Quests and battle challenges start at the right of their pane. Other lists have the same pane, and labels in it
+    // stay.
+    for (const char* mark : {"N_Select_00", "P_Base_Inactive_00", "N_Check_00"}) {
+        Tree t;
+        auto *error = t.add(nullptr, "N_Error_00"), *frame = t.add(error, "N_Frame_00"), *group = t.add(frame, "N_Disable_01");
+        t.add(error, "W_Base_Inactive_00");
+        t.add(error, mark);
+        Tree::put(&box, group);
+        bool list = strcmp(mark, "N_Check_00");
+        box.width = 10;
+        assert(right("T_TextLeft_00", no) == (list ? 10 : 2));
+        assert(right("T_TextLeft_00", no_way) == 10);
+        assert(right("T_TextLeft_00", latin) == 3);
+        assert(right("T_Num_00", no) == 2);
+    }
+    {
+        // A food effect stays beside its icon, before its time. A description by the same name goes by its words.
+        Tree t;
+        auto *row = t.add(nullptr, "A_Description_00"), *text = t.add(nullptr, "N_Text_00");
+        Tree::put(&box, row);
+        for (auto& effect : {no, no_way}) assert(right("T_Description_00", effect) == effect.size());
+        for (auto& effect : {no, no_way}) assert(right("T_ItemFlavor_00", effect) == effect.size());
+        Tree::put(&box, text);
+        assert(right("T_Description_00", no) == 2 && right("T_Description_00", no_way) == 10);
+        // The description of a smoothie, as short as "New recipe". Its name stays.
+        assert(right("T_FlavorText_00", no) == 10 && right("T_ItemName_00", no) == 2);
+    }
+    box.parent = nullptr;
     box.width = 5;
     strcpy(box.name, "T_Save_00");
 
