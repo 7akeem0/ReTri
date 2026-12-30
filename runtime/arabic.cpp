@@ -2,6 +2,7 @@
 // Shape on read, then move the emitted glyphs within each line without changing the string.
 #include <memory>
 #include <mutex>
+#include <string.h>
 #include "arabic.h"
 #include "game_addresses.h"
 extern "C" {
@@ -61,7 +62,9 @@ struct TextBox {
     float width, height;      // 0x50 pane size
     u8 pad0b[0x62 - 0x58];
     u8 pane_flags;            // 0x62 bit 1: the pane has an effect (shadow, mask) and is drawn into a texture first
-    u8 pad1[0xD8 - 0x63];
+    u8 pad1[0xB0 - 0x63];
+    char name[0x19];          // 0xB0 the pane's name in its layout
+    u8 pad1b[0xD8 - 0xC9];
     const u16* text;          // 0xD8
     u8 pad2[0x112 - 0xE0];
     u16 text_len;             // 0x112
@@ -73,6 +76,7 @@ struct TextBox {
 static_assert(__builtin_offsetof(TextBox, width) == 0x50, "TextBox::width");
 static_assert(__builtin_offsetof(TextBox, height) == 0x54, "TextBox::height");
 static_assert(__builtin_offsetof(TextBox, pane_flags) == 0x62, "TextBox::pane_flags");
+static_assert(__builtin_offsetof(TextBox, name) == 0xB0, "TextBox::name");
 static_assert(__builtin_offsetof(TextBox, text) == 0xD8, "TextBox::text");
 static_assert(__builtin_offsetof(TextBox, text_len) == 0x112, "TextBox::text_len");
 static_assert(__builtin_offsetof(TextBox, flags2) == 0x116, "TextBox::flags2");
@@ -213,6 +217,7 @@ static inline bool same_line(float a, float b, float tol) {
     return (d < 0.0f ? -d : d) <= tol;
 }
 
+static bool is_dialogue(const TextBox* tb);
 static bool is_sticky(const TextBox* tb);
 static bool looks_like_prose(const u16* s, u32 len);
 
@@ -312,6 +317,15 @@ static void move_record(DispBuf* b, u32 rec, float dx, bool flip) {
     if (flip) { float t = a.u0; a.u0 = a.u1; a.u1 = t; }
 }
 
+// Only dots, digits, icons and the like: no left-to-right letter, not in an inserted name either.
+static bool no_ltr_letter(const ThreadLog* L) {
+    for (int i = 0; i < L->n; ++i) {
+        u32 c = L->g[i].code;
+        if (bidi_class(c) == rtl::L && !is_icon(c)) return false;
+    }
+    return true;
+}
+
 static void reorder(ThreadLog* L, DispBuf* buf, const u16* str, s32 len) {
     L->nlines = 0;
     L->has_rtl = 0;
@@ -326,6 +340,8 @@ static void reorder(ThreadLog* L, DispBuf* buf, const u16* str, s32 len) {
     // sequence would be reversed inside Arabic text.
     if (str) for (int i = 0; i < n; ++i) if (!in_string(L->g[i].at, str, len)) codes[i] = 'A';
     for (int i = 0; i < n; ++i) if (is_rtl_char(codes[i])) { L->has_rtl = 1; break; }
+    // A silent "..." or a "1, 2, 3!" in a dialogue goes with the text around it
+    if (L->tb && L->tb->disp == buf && is_dialogue(L->tb) && no_ltr_letter(L)) L->has_rtl = 1;
     if (!L->has_rtl) return;
     // Paragraph direction: first strong character of the string's own glyphs. Button icons don't decide it, whether
     // they are characters of the string or, like inserted names, printed through nested calls from other strings.
@@ -456,7 +472,15 @@ static const TextBox** sticky_slot(const TextBox* tb, const TextBox* v) {
     return nullptr;
 }
 
+// A dialogue box whose text the game starts at the left: T_Message_USEU_00, which it renames to T_Message_00. In a
+// right-to-left language everything in it starts at the right: a first line like "But..." is no prose by itself, just as
+// "Saving..." isn't, which is a label (T_Save_00) and stays.
+static bool is_dialogue(const TextBox* tb) {
+    return (tb->flags2 & 3) == 1 && !strncmp(tb->name, "T_Message_", 10);
+}
+
 static bool is_sticky(const TextBox* tb) {
+    if (is_dialogue(tb)) return true;
     std::lock_guard<std::mutex> lock(sticky_mutex);
     return sticky_slot(tb, tb);
 }
