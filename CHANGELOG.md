@@ -60,6 +60,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   v26.3.0-R6") instead of its library file's name, and the advanced FPS overlay shows it too (from LAS Recomp).
 
 ### Fixed
+- Android: a better frame rate in places with a lot to draw, such as Hyrule Field, where every frame waited for the
+  graphics chip halfway through (#371).
+- Android: objects such as crates no longer turn black for a moment the first time they show (#136).
 - Windows and Linux: the game no longer freezes for about a seventh of a second each time you come back outdoors,
   such as when leaving a house. The world map picture it loads there is now unpacked on several processor cores
   (#362). Opening the map is quicker for the same reason.
@@ -86,6 +89,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   screen.
 - Android, iPhone and iPad: in Swordfighter Form the on-screen Y, X and A buttons show the sword, bow and bombs the
   HUD shows, instead of the wrong icons (#278).
+- Android, iPhone and iPad: the on-screen Y and X buttons no longer keep Link's bow and bombs once you play as Zelda, or
+  after leaving Swordfighter Form. They are empty when nothing is on them (#367).
 - The Quit question in the ReTri Menu opens with Cancel highlighted, so Enter or the controller's confirm button works
   right away. No button was highlighted and they did nothing until a direction was pressed.
 - Windows (AMD): depth-only draws skip the fragment shader on AMD's driver, which in LAS Recomp ran smoother and
