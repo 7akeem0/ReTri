@@ -661,7 +661,7 @@ static bool cs_since_flush;  // (exec_list, render thread) a compute dispatch wa
 // (the likely cause of the darker interiors on Vulkan, a shop's doorway light missing). A draw or dispatch reading one of these
 // ranges as uniforms first waits for the GPU (gwp_wait), so its copy has the results, as renderer.m's in-place reads.
 // Full: every uniform read waits once. LARECOMP_VK_GW_WAIT=0: off (copied as before).
-#define GWP_N 64
+#define GWP_N 256  // (EoW's Field had up to 96 not done yet on a Retroid Pocket 5: with 64 it filled, and ~14 ms of every frame went to the wait)
 #define GWP_MIN 0x480
 // seq: the submission of the newest dispatch that stored there. Once it is done its results are in guest memory (the
 // slots' readbacks, merged by gmir_writeback; the heap import holds them itself), so the range no longer needs a wait:
